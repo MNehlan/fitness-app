@@ -338,7 +338,7 @@ const getWorkoutById = async (req: Request, res: Response) => {
         throw new AppError("Workout not found", 404);
     }
 
-    sendResponse(res, {
+    return sendResponse(res, {
         statusCode: 200,
         message: "Workout fetched successfully",
         data: workout,

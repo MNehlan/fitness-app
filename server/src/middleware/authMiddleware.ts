@@ -25,7 +25,7 @@ const authMiddleware = async (
     const decoded = jwt.verify(token, env.JWT_SECRET);
 
     const payloadResult = z
-        .object({
+        .strictObject({
             userId: z.uuid(),
         })
         .safeParse(decoded);

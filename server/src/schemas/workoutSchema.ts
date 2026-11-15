@@ -34,7 +34,7 @@ const updateWorkoutSchema = workoutSchema
         message: "At least one field required",
     });
 
-const workoutIdParamSchema = z.object({
+const workoutIdParamSchema = z.strictObject({
     id: z.uuid(),
 });
 

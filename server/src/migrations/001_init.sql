@@ -1,3 +1,5 @@
+BEGIN;
+
 CREATE TABLE
   users (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid (),
@@ -76,5 +78,6 @@ CREATE TABLE
     day_number INTEGER NOT NULL CHECK (day_number > 0),
     UNIQUE (plan_id, workout_id, day_number)
   );
-CREATE INDEX idx_plan_workouts_plan_id ON plan_workouts(plan_id);
 CREATE INDEX idx_plan_workouts_workout_id ON plan_workouts(workout_id);
+
+COMMIT;

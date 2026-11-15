@@ -9,11 +9,14 @@ import authRoutes from "./routes/authRoutes.js";
 //error middleware
 import errorHandler from "./middleware/errorHandler.js";
 import AppError from "./utils/AppError.js";
+import { env } from "./config/env.js";
 
 const app = express();
 
 // Global middleware
-app.use(cors());
+app.use(cors({
+    origin: env.CLIENT_URL
+}));
 app.use(express.json());
 
 // API routes

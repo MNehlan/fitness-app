@@ -1,4 +1,4 @@
-
+BEGIN;
 -- 1. Insert the system exercise if it doesn't already exist.
 -- user_id IS NULL identifies system-provided exercises.
 
@@ -94,3 +94,5 @@ WHERE p.name = '30-Day Beginner Plan'
         AND pw.workout_id = w.id
         AND pw.day_number = 1
   );
+
+COMMIT;

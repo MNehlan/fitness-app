@@ -16,7 +16,7 @@ const register = async (req: Request, res: Response) => {
 
     const { name, email, password } = resultValidation.data;
 
-    const passwordHash = await bcrypt.hash(password, 10);
+    const passwordHash = await bcrypt.hash(password, 12);
 
     const query =
         "INSERT INTO users (name, email, password_hash) VALUES ($1, $2, $3) RETURNING id, name, email";

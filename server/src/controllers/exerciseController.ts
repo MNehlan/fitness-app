@@ -5,6 +5,7 @@ import {
     updateExerciseSchema,
     exerciseIdParamSchema,
 } from "../schemas/exerciseSchema.js";
+import type { DeletedExercise, Exercise } from "../types/exercise.js";
 import AppError from "../utils/AppError.js";
 import sendResponse from "../utils/sendResponse.js";
 
@@ -22,8 +23,8 @@ const getExercises = async (req: Request, res: Response) => {
        ORDER BY created_at ASC`;
 
     const result = userId
-        ? await pool.query(query, [userId])
-        : await pool.query(query);
+        ? await pool.query<Exercise>(query, [userId])
+        : await pool.query<Exercise>(query);
 
     return sendResponse(res, { statusCode: 200, data: result.rows });
 };
@@ -43,7 +44,7 @@ const createExercise = async (req: Request, res: Response) => {
         VALUES ($1, $2, $3)
         RETURNING id, name, description, created_at, updated_at
     `;
-    const result = await pool.query(query, [name, description, userId]);
+    const result = await pool.query<Exercise>(query, [name, description, userId]);
 
     return sendResponse(res, {
         statusCode: 201,
@@ -67,13 +68,13 @@ const updateExercise = async (req: Request, res: Response) => {
         throw new AppError("Invalid exercise data", 400);
     }
 
-    const { data } = bodyResult;
+    const updateExerciseData = bodyResult.data;
     const userId = req.user!.id;
 
     const fields: string[] = [];
     const values: unknown[] = [];
 
-    Object.entries(data).forEach(([key, value]) => {
+    Object.entries(updateExerciseData).forEach(([key, value]) => {
         const placeholder = values.length + 1;
 
         fields.push(`${key} = $${placeholder}`);
@@ -93,7 +94,7 @@ const updateExercise = async (req: Request, res: Response) => {
         WHERE id = $${idPlaceholder} AND user_id = $${userIdPlaceholder}
         RETURNING id, name, description, created_at, updated_at
     `;
-    const result = await pool.query(query, values);
+    const result = await pool.query<Exercise>(query, values);
 
     if (result.rows.length === 0) {
         throw new AppError("Exercise not found", 404);
@@ -116,7 +117,7 @@ const deleteExercise = async (req: Request, res: Response) => {
     const { id } = paramResult.data;
     const userId = req.user!.id;
 
-    const result = await pool.query(
+    const result = await pool.query<DeletedExercise>(
         "DELETE FROM exercises WHERE id = $1 AND user_id = $2 RETURNING id",
         [id, userId],
     );
