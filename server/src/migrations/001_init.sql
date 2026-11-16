@@ -20,9 +20,10 @@ CREATE TABLE
     created_at TIMESTAMPTZ NOT NULL DEFAULT now (),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now ()
   );
-CREATE INDEX idx_exercises_user_id ON exercises(user_id);
-CREATE INDEX idx_exercises_source_exercise_id ON exercises(source_exercise_id);
 
+CREATE INDEX idx_exercises_user_id ON exercises (user_id);
+
+CREATE INDEX idx_exercises_source_exercise_id ON exercises (source_exercise_id);
 
 CREATE TABLE
   workouts (
@@ -34,8 +35,10 @@ CREATE TABLE
     created_at TIMESTAMPTZ NOT NULL DEFAULT now (),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now ()
   );
-CREATE INDEX idx_workouts_user_id ON workouts(user_id);
-CREATE INDEX idx_workouts_source_workout_id ON workouts(source_workout_id);
+
+CREATE INDEX idx_workouts_user_id ON workouts (user_id);
+
+CREATE INDEX idx_workouts_source_workout_id ON workouts (source_workout_id);
 
 CREATE TABLE
   workout_exercises (
@@ -45,7 +48,8 @@ CREATE TABLE
     position INTEGER NOT NULL CHECK (position > 0),
     UNIQUE (workout_id, position)
   );
-CREATE INDEX idx_workout_exercises_exercise_id ON workout_exercises(exercise_id);
+
+CREATE INDEX idx_workout_exercises_exercise_id ON workout_exercises (exercise_id);
 
 CREATE TABLE
   workout_sets (
@@ -64,11 +68,14 @@ CREATE TABLE
     description TEXT,
     user_id UUID REFERENCES users (id) ON DELETE CASCADE,
     source_plan_id UUID REFERENCES plans (id) ON DELETE SET NULL,
+    duration_days INTEGER NOT NULL CHECK (duration_days BETWEEN 1 AND 365),
     created_at TIMESTAMPTZ NOT NULL DEFAULT now (),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now ()
   );
-CREATE INDEX idx_plans_user_id ON plans(user_id);
-CREATE INDEX idx_plans_source_plan_id ON plans(source_plan_id);
+
+CREATE INDEX idx_plans_user_id ON plans (user_id);
+
+CREATE INDEX idx_plans_source_plan_id ON plans (source_plan_id);
 
 CREATE TABLE
   plan_workouts (
@@ -76,8 +83,9 @@ CREATE TABLE
     plan_id UUID NOT NULL REFERENCES plans (id) ON DELETE CASCADE,
     workout_id UUID NOT NULL REFERENCES workouts (id) ON DELETE CASCADE,
     day_number INTEGER NOT NULL CHECK (day_number > 0),
-    UNIQUE (plan_id, workout_id, day_number)
+    UNIQUE (plan_id, day_number)
   );
-CREATE INDEX idx_plan_workouts_workout_id ON plan_workouts(workout_id);
+
+CREATE INDEX idx_plan_workouts_workout_id ON plan_workouts (workout_id);
 
 COMMIT;
