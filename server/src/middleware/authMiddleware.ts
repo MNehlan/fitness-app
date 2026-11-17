@@ -25,17 +25,13 @@ const authMiddleware = async (
     const decoded = jwt.verify(token, env.JWT_SECRET);
 
     const payloadResult = z
-        .strictObject({
+        .object({
             userId: z.uuid(),
         })
-        .safeParse(decoded);
+        .parse(decoded);
 
-    if (!payloadResult.success) {
-        throw new AppError("Invalid token", 401);
-    }
-
-    const user = await pool.query("SELECT id FROM users WHERE id = $1", [
-        payloadResult.data.userId,
+    const user = await pool.query<{id: string}>("SELECT id FROM users WHERE id = $1", [
+        payloadResult.userId,
     ]);
 
     if (user.rows.length === 0) {

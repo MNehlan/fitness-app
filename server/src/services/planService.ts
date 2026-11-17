@@ -31,6 +31,32 @@ type PlanDetails = {
     days: PlanDay[];
 };
 
+type CreatePlanData = {
+    name: string;
+    description?: string;
+    duration_days: number;
+};
+
+type CreatedPlan = {
+    id: string;
+    name: string;
+    description: string | null;
+    duration_days: number;
+};
+
+type UpdatePlanData = {
+    name?: string;
+    description?: string;
+    duration_days?: number;
+};
+
+type UpdatedPlan = {
+    id: string;
+    name: string;
+    description: string | null;
+    duration_days: number;
+};
+
 const getPlansService = async (
     userId: string | null,
 ): Promise<PlanSummary[]> => {
@@ -128,4 +154,207 @@ const getPlanByIdService = async (
     };
 };
 
-export { getPlansService, getPlanByIdService };
+const createPlanService = async (
+    userId: string,
+    data: CreatePlanData,
+): Promise<CreatedPlan> => {
+    const result = await pool.query<CreatedPlan>(
+        `
+            INSERT INTO plans (
+                user_id,
+                name,
+                description,
+                duration_days
+            )
+            VALUES ($1, $2, $3, $4)
+            RETURNING
+                id,
+                name,
+                description,
+                duration_days;
+        `,
+        [userId, data.name, data.description ?? null, data.duration_days],
+    );
+
+    const createdPlan = result.rows[0];
+
+    if (!createdPlan) {
+        throw new AppError("Failed to create plan", 500);
+    }
+
+    return createdPlan;
+};
+
+const updatePlanService = async (
+    planId: string,
+    userId: string,
+    data: UpdatePlanData,
+): Promise<UpdatedPlan> => {
+    const client = await pool.connect();
+
+    try {
+        await client.query("BEGIN");
+
+        // 1. Check ownership and lock the plan.
+        const planResult = await client.query<UpdatedPlan>(
+            `
+                SELECT
+                    id,
+                    name,
+                    description,
+                    duration_days
+                FROM plans
+                WHERE id = $1
+                    AND user_id = $2
+                FOR UPDATE;
+            `,
+            [planId, userId],
+        );
+
+        const plan = planResult.rows[0];
+
+        if (!plan) {
+            throw new AppError("Plan not found", 404);
+        }
+
+        // 2. Identify fields that actually changed.
+        const changes: Partial<UpdatePlanData> = {};
+
+        if (data.name !== undefined && data.name !== plan.name) {
+            changes.name = data.name;
+        }
+
+        if (
+            data.description !== undefined &&
+            data.description !== plan.description
+        ) {
+            changes.description = data.description;
+        }
+
+        if (
+            data.duration_days !== undefined &&
+            data.duration_days !== plan.duration_days
+        ) {
+            changes.duration_days = data.duration_days;
+        }
+
+        // 3. Nothing changed: avoid an unnecessary UPDATE.
+        if (Object.keys(changes).length === 0) {
+            await client.query("COMMIT");
+            return plan;
+        }
+
+        // 4. Validate the new duration against the existing schedule.
+        if (changes.duration_days !== undefined) {
+            const scheduleResult = await client.query<{
+                last_scheduled_day: number | null;
+            }>(
+                `
+                    SELECT MAX(day_number) AS last_scheduled_day
+                    FROM plan_workouts
+                    WHERE plan_id = $1;
+                `,
+                [planId],
+            );
+
+            const lastScheduledDay = scheduleResult.rows[0]?.last_scheduled_day;
+
+            if (
+                lastScheduledDay !== null &&
+                lastScheduledDay !== undefined &&
+                changes.duration_days < lastScheduledDay
+            ) {
+                throw new AppError(
+                    "Plan duration cannot be shorter than its last scheduled workout day",
+                    409,
+                );
+            }
+        }
+
+        // 5. Build the UPDATE using only changed fields.
+        const setClauses: string[] = [];
+        const values: (string | number)[] = [];
+
+        if (changes.name !== undefined) {
+            values.push(changes.name);
+            setClauses.push(`name = $${values.length}`);
+        }
+
+        if (changes.description !== undefined) {
+            values.push(changes.description);
+            setClauses.push(`description = $${values.length}`);
+        }
+
+        if (changes.duration_days !== undefined) {
+            values.push(changes.duration_days);
+            setClauses.push(`duration_days = $${values.length}`);
+        }
+
+        setClauses.push("updated_at = NOW()");
+
+        // 6. Add ownership conditions to the UPDATE.
+        values.push(planId);
+        const planIdPosition = values.length;
+
+        values.push(userId);
+        const userIdPosition = values.length;
+
+        const updateResult = await client.query<UpdatedPlan>(
+            `
+                UPDATE plans
+                SET ${setClauses.join(", ")}
+                WHERE id = $${planIdPosition}
+                    AND user_id = $${userIdPosition}
+                RETURNING
+                    id,
+                    name,
+                    description,
+                    duration_days;
+            `,
+            values,
+        );
+
+        const updatedPlan = updateResult.rows[0];
+
+        if (!updatedPlan) {
+            throw new AppError("Plan not found", 404);
+        }
+
+        // 7. Commit and return the updated plan.
+        await client.query("COMMIT");
+
+        return updatedPlan;
+    } catch (error) {
+        await client.query("ROLLBACK");
+        throw error;
+    } finally {
+        client.release();
+    }
+};
+
+const deletePlanService = async (
+    planId: string,
+    userId: string,
+): Promise<void> => {
+    const result = await pool.query(
+        `
+            DELETE FROM plans
+            WHERE id = $1
+                AND user_id = $2
+            RETURNING id;
+        `,
+        [planId, userId],
+    );
+
+    if (result.rowCount === 0) {
+        throw new AppError("Plan not found", 404);
+    }
+};
+
+export {
+    getPlansService,
+    getPlanByIdService,
+    createPlanService,
+    updatePlanService,
+    deletePlanService,
+};

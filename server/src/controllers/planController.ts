@@ -1,7 +1,17 @@
 import type { Request, Response } from "express";
 import sendResponse from "../utils/sendResponse.js";
-import { getPlanByIdService, getPlansService } from "../services/planService.js";
-import { planIdParamSchema } from "../schemas/planSchema.js";
+import {
+    createPlanService,
+    getPlanByIdService,
+    getPlansService,
+    updatePlanService,
+    deletePlanService,
+} from "../services/planService.js";
+import {
+    createPlanSchema,
+    planIdParamSchema,
+    updatePlanSchema,
+} from "../schemas/planSchema.js";
 
 const getPlans = async (req: Request, res: Response) => {
     const userId = req.user?.id ?? null;
@@ -29,4 +39,46 @@ const getPlanById = async (req: Request, res: Response) => {
     });
 };
 
-export { getPlans, getPlanById };
+const createPlan = async (req: Request, res: Response) => {
+    const data = createPlanSchema.parse(req.body);
+
+    const userId = req.user!.id;
+
+    const plan = await createPlanService(userId, data);
+
+    return sendResponse(res, {
+        statusCode: 201,
+        message: "Plan create successfully",
+        data: plan,
+    });
+};
+
+const updatePlan = async (req: Request, res: Response) => {
+    const { id: planId } = planIdParamSchema.parse(req.params);
+
+    const userId = req.user!.id;
+
+    const data = updatePlanSchema.parse(req.body);
+
+    const plan = await updatePlanService(planId, userId, data);
+
+    return sendResponse(res, {
+        statusCode: 200,
+        message: "Plan updated successfully",
+        data: plan,
+    });
+};
+
+const deletePlan = async (req: Request, res: Response) => {
+    const { id } = planIdParamSchema.parse(req.params);
+    const userId = req.user!.id;
+
+    await deletePlanService(id, userId);
+
+    return sendResponse(res, {
+        statusCode: 200,
+        message: "Plan deleted successfully",
+    });
+};
+
+export { getPlans, getPlanById, createPlan, updatePlan, deletePlan };

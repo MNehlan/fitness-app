@@ -1,5 +1,6 @@
 import type { Request, Response, NextFunction } from "express";
 import jwt from "jsonwebtoken";
+import { json, ZodError } from "zod";
 import AppError from "../utils/AppError.js";
 
 const errorHandler = (
@@ -13,6 +14,12 @@ const errorHandler = (
             success: false,
             message: error.message,
         });
+    }
+
+    if (error instanceof ZodError) {
+        return res
+            .status(400)
+            .json({ success: false, message: "Invalid request data" });
     }
 
     if (error instanceof jwt.JsonWebTokenError) {
