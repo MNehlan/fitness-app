@@ -70,7 +70,8 @@ CREATE TABLE
     source_plan_id UUID REFERENCES plans (id) ON DELETE SET NULL,
     duration_days INTEGER NOT NULL CHECK (duration_days BETWEEN 1 AND 365),
     created_at TIMESTAMPTZ NOT NULL DEFAULT now (),
-    updated_at TIMESTAMPTZ NOT NULL DEFAULT now ()
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now (),
+    UNIQUE (user_id, source_plan_id)
   );
 
 CREATE INDEX idx_plans_user_id ON plans (user_id);

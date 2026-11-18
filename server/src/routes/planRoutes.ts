@@ -5,7 +5,8 @@ import {
     getPlans,
     createPlan,
     updatePlan,
-    deletePlan
+    deletePlan,
+    copyPlan
 } from "../controllers/planController.js";
 import authMiddleware from "../middleware/authMiddleware.js";
 
@@ -19,5 +20,6 @@ router.use(authMiddleware);
 router.post("/", createPlan);
 router.patch("/:id", updatePlan);
 router.delete("/:id", deletePlan);
+router.post("/:id/copy", copyPlan)
 
 export default router;

@@ -57,6 +57,21 @@ type UpdatedPlan = {
     duration_days: number;
 };
 
+type CopiedPlan = {
+    id: string;
+    name: string;
+    description: string | null;
+    duration_days: number;
+    source_plan_id: string | null;
+};
+
+type PlanCopySource = {
+    id: string;
+    name: string;
+    description: string | null;
+    duration_days: number;
+};
+
 const getPlansService = async (
     userId: string | null,
 ): Promise<PlanSummary[]> => {
@@ -351,10 +366,275 @@ const deletePlanService = async (
     }
 };
 
+const copyPlanService = async (
+    planId: string,
+    userId: string,
+): Promise<CopiedPlan> => {
+    const client = await pool.connect();
+
+    try {
+        await client.query("BEGIN");
+
+        // 1. Validate source plan visibility
+        const sourceResult = await client.query<PlanCopySource>(
+            `
+                SELECT
+                    id,
+                    name,
+                    description,
+                    duration_days
+                FROM plans
+                WHERE id = $1
+                    AND (user_id IS NULL OR user_id = $2);
+            `,
+            [planId, userId],
+        );
+
+        const sourcePlan = sourceResult.rows[0];
+
+        if (!sourcePlan) {
+            throw new AppError("Plan not found", 404);
+        }
+
+        // 2. Create the copied plan.
+        // If the user already copied this plan, return the existing copy.
+        const copiedPlanResult = await client.query<CopiedPlan>(
+            `
+                INSERT INTO plans (
+                    user_id,
+                    source_plan_id,
+                    name,
+                    description,
+                    duration_days
+                )
+                VALUES ($1, $2, $3, $4, $5)
+                ON CONFLICT (user_id, source_plan_id) DO NOTHING
+                RETURNING
+                    id,
+                    name,
+                    description,
+                    duration_days,
+                    source_plan_id;
+            `,
+            [
+                userId,
+                sourcePlan.id,
+                sourcePlan.name,
+                sourcePlan.description,
+                sourcePlan.duration_days,
+            ],
+        );
+
+        let copiedPlan = copiedPlanResult.rows[0];
+
+        // Duplicate copy: return the existing copy
+        if (!copiedPlan) {
+            const existingCopyResult = await client.query<CopiedPlan>(
+                `
+                    SELECT
+                        id,
+                        name,
+                        description,
+                        duration_days,
+                        source_plan_id
+                    FROM plans
+                    WHERE user_id = $1
+                        AND source_plan_id = $2;
+                `,
+                [userId, sourcePlan.id],
+            );
+
+            copiedPlan = existingCopyResult.rows[0];
+
+            if (!copiedPlan) {
+                throw new AppError("Failed to copy plan", 500);
+            }
+
+            await client.query("COMMIT");
+
+            return copiedPlan;
+        }
+
+        // 3. Fetch the original schedule
+        const scheduleResult = await client.query<{
+            day_number: number;
+            workout_id: string;
+        }>(
+            `
+                SELECT
+                    day_number,
+                    workout_id
+                FROM plan_workouts
+                WHERE plan_id = $1
+                ORDER BY day_number;
+            `,
+            [sourcePlan.id],
+        );
+
+        const sourceWorkoutIds = [
+            ...new Set(
+                scheduleResult.rows.map(
+                    (scheduledWorkout) => scheduledWorkout.workout_id,
+                ),
+            ),
+        ];
+
+        // Empty plan: no workouts to copy
+        if (sourceWorkoutIds.length === 0) {
+            await client.query("COMMIT");
+            return copiedPlan;
+        }
+
+        // 4. Bulk copy distinct workouts
+        const copiedWorkoutsResult = await client.query<{
+            id: string;
+            source_workout_id: string;
+        }>(
+            `
+                INSERT INTO workouts (
+                    user_id,
+                    source_workout_id,
+                    name,
+                    difficulty
+                )
+                SELECT
+                    $1,
+                    w.id,
+                    w.name,
+                    w.difficulty
+                FROM workouts w
+                WHERE w.id = ANY($2::uuid[])
+                RETURNING
+                    id,
+                    source_workout_id;
+            `,
+            [userId, sourceWorkoutIds],
+        );
+
+        const workoutIdMap = new Map<string, string>();
+
+        for (const copiedWorkout of copiedWorkoutsResult.rows) {
+            workoutIdMap.set(copiedWorkout.source_workout_id, copiedWorkout.id);
+        }
+
+        if (workoutIdMap.size !== sourceWorkoutIds.length) {
+            throw new AppError("Failed to copy workouts", 500);
+        }
+
+        // Convert the mapping to JSON for PostgreSQL bulk operations
+        const workoutMapping = JSON.stringify(
+            [...workoutIdMap.entries()].map(
+                ([sourceWorkoutId, copiedWorkoutId]) => ({
+                    source_workout_id: sourceWorkoutId,
+                    copied_workout_id: copiedWorkoutId,
+                }),
+            ),
+        );
+
+        // 5. Bulk copy workout_exercises
+        await client.query(
+            `
+                INSERT INTO workout_exercises (
+                    workout_id,
+                    exercise_id,
+                    position
+                )
+                SELECT
+                    mapping.copied_workout_id,
+                    we.exercise_id,
+                    we.position
+                FROM jsonb_to_recordset($1::jsonb) AS mapping(
+                    source_workout_id UUID,
+                    copied_workout_id UUID
+                )
+                JOIN workout_exercises we
+                    ON we.workout_id = mapping.source_workout_id;
+            `,
+            [workoutMapping],
+        );
+
+        // 6. Bulk copy workout_sets
+        await client.query(
+            `
+                INSERT INTO workout_sets (
+                    workout_exercise_id,
+                    set_number,
+                    reps,
+                    weight
+                )
+                SELECT
+                    copied_we.id,
+                    ws.set_number,
+                    ws.reps,
+                    ws.weight
+                FROM jsonb_to_recordset($1::jsonb) AS mapping(
+                    source_workout_id UUID,
+                    copied_workout_id UUID
+                )
+                JOIN workout_exercises source_we
+                    ON source_we.workout_id = mapping.source_workout_id
+                JOIN workout_exercises copied_we
+                    ON copied_we.workout_id = mapping.copied_workout_id
+                    AND copied_we.exercise_id = source_we.exercise_id
+                    AND copied_we.position = source_we.position
+                JOIN workout_sets ws
+                    ON ws.workout_exercise_id = source_we.id;
+            `,
+            [workoutMapping],
+        );
+
+        // 7. Bulk copy the plan schedule
+        const copiedSchedule = scheduleResult.rows.map((scheduledWorkout) => {
+            const copiedWorkoutId = workoutIdMap.get(
+                scheduledWorkout.workout_id,
+            );
+
+            if (!copiedWorkoutId) {
+                throw new AppError("Copied workout not found", 500);
+            }
+
+            return {
+                workout_id: copiedWorkoutId,
+                day_number: scheduledWorkout.day_number,
+            };
+        });
+
+        await client.query(
+            `
+                INSERT INTO plan_workouts (
+                    plan_id,
+                    workout_id,
+                    day_number
+                )
+                SELECT
+                    $1,
+                    schedule.workout_id,
+                    schedule.day_number
+                FROM jsonb_to_recordset($2::jsonb) AS schedule(
+                    workout_id UUID,
+                    day_number INTEGER
+                );
+            `,
+            [copiedPlan.id, JSON.stringify(copiedSchedule)],
+        );
+
+        // 8. Commit everything
+        await client.query("COMMIT");
+
+        return copiedPlan;
+    } catch (error) {
+        await client.query("ROLLBACK");
+        throw error;
+    } finally {
+        client.release();
+    }
+};
+
 export {
     getPlansService,
     getPlanByIdService,
     createPlanService,
     updatePlanService,
     deletePlanService,
+    copyPlanService,
 };

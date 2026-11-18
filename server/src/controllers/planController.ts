@@ -6,6 +6,7 @@ import {
     getPlansService,
     updatePlanService,
     deletePlanService,
+    copyPlanService,
 } from "../services/planService.js";
 import {
     createPlanSchema,
@@ -81,4 +82,17 @@ const deletePlan = async (req: Request, res: Response) => {
     });
 };
 
-export { getPlans, getPlanById, createPlan, updatePlan, deletePlan };
+const copyPlan = async (req: Request, res: Response) => {
+    const { id } = planIdParamSchema.parse(req.params);
+    const userId = req.user!.id;
+
+    const plan = await copyPlanService(id, userId);
+
+    return sendResponse(res, {
+        statusCode: 201,
+        message: "Plan copied successfully",
+        data: plan,
+    });
+};
+
+export { getPlans, getPlanById, createPlan, updatePlan, deletePlan, copyPlan };
