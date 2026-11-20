@@ -7,11 +7,13 @@ import {
     updatePlanService,
     deletePlanService,
     copyPlanService,
+    addWorkoutsToPlanService,
 } from "../services/planService.js";
 import {
     createPlanSchema,
     planIdParamSchema,
     updatePlanSchema,
+    scheduleWorkoutsSchema,
 } from "../schemas/planSchema.js";
 
 const getPlans = async (req: Request, res: Response) => {
@@ -95,4 +97,31 @@ const copyPlan = async (req: Request, res: Response) => {
     });
 };
 
-export { getPlans, getPlanById, createPlan, updatePlan, deletePlan, copyPlan };
+const addWorkoutsToPlan = async (req: Request, res: Response) => {
+    const { id } = planIdParamSchema.parse(req.params);
+    const { workouts } = scheduleWorkoutsSchema.parse(req.body);
+
+    const userId = req.user!.id;
+
+    const scheduledWorkouts = await addWorkoutsToPlanService(
+        id,
+        userId,
+        workouts,
+    );
+
+    return sendResponse(res, {
+        statusCode: 201,
+        message: "Workouts scheduled successfully",
+        data: scheduledWorkouts,
+    });
+};
+
+export {
+    getPlans,
+    getPlanById,
+    createPlan,
+    updatePlan,
+    deletePlan,
+    copyPlan,
+    addWorkoutsToPlan,
+};

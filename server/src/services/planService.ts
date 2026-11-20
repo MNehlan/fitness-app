@@ -72,6 +72,18 @@ type PlanCopySource = {
     duration_days: number;
 };
 
+type ScheduledWorkout = {
+    id: string;
+    plan_id: string;
+    workout_id: string;
+    day_number: number;
+};
+
+type ScheduleWorkoutInput = {
+    workout_id: string;
+    day_number: number;
+};
+
 const getPlansService = async (
     userId: string | null,
 ): Promise<PlanSummary[]> => {
@@ -630,6 +642,129 @@ const copyPlanService = async (
     }
 };
 
+const addWorkoutsToPlanService = async (
+    planId: string,
+    userId: string,
+    workouts: ScheduleWorkoutInput[],
+): Promise<ScheduledWorkout[]> => {
+    const client = await pool.connect();
+
+    try {
+        await client.query("BEGIN");
+
+        // 1. Lock and validate the plan.
+        const planResult = await client.query<{
+            id: string;
+            duration_days: number;
+        }>(
+            `
+                SELECT id, duration_days
+                FROM plans
+                WHERE id = $1 AND user_id = $2
+                FOR UPDATE;
+            `,
+            [planId, userId],
+        );
+
+        const plan = planResult.rows[0];
+
+        if (!plan) {
+            throw new AppError("Plan not found", 404);
+        }
+
+        // 2. Validate requested day numbers against plan duration.
+        const invalidDays = workouts.filter(
+            (workout) =>
+                workout.day_number > plan.duration_days,
+        );
+
+        if (invalidDays.length > 0) {
+            throw new AppError(
+                "One or more day numbers exceed the plan duration",
+                400,
+            );
+        }
+
+        // 3. Validate workout ownership in one query.
+        const workoutIds = [
+            ...new Set(workouts.map((workout) => workout.workout_id)),
+        ];
+
+        const availableWorkoutsResult = await client.query<{
+            id: string;
+        }>(
+            `
+                SELECT id
+                FROM workouts
+                WHERE id = ANY($1::uuid[])
+                  AND (user_id IS NULL OR user_id = $2);
+            `,
+            [workoutIds, userId],
+        );
+
+        if (availableWorkoutsResult.rowCount !== workoutIds.length) {
+            throw new AppError(
+                "One or more workouts were not found",
+                404,
+            );
+        }
+
+        // 4. Check whether requested days are already occupied.
+        const requestedDays = workouts.map(
+            (workout) => workout.day_number,
+        );
+
+        const occupiedDaysResult = await client.query<{
+            day_number: number;
+        }>(
+            `
+                SELECT day_number
+                FROM plan_workouts
+                WHERE plan_id = $1
+                  AND day_number = ANY($2::int[]);
+            `,
+            [planId, requestedDays],
+        );
+
+        if (occupiedDaysResult.rows.length > 0) {
+            throw new AppError(
+                "One or more days already have a scheduled workout",
+                409,
+            );
+        }
+
+        // 5. Insert all scheduled workouts in one query.
+        const insertResult = await client.query<ScheduledWorkout>(
+            `
+                INSERT INTO plan_workouts (
+                    plan_id,
+                    workout_id,
+                    day_number
+                )
+                SELECT
+                    $1,
+                    item.workout_id,
+                    item.day_number
+                FROM jsonb_to_recordset($2::jsonb) AS item(
+                    workout_id UUID,
+                    day_number INTEGER
+                )
+                RETURNING id, plan_id, workout_id, day_number;
+            `,
+            [planId, JSON.stringify(workouts)],
+        );
+
+        await client.query("COMMIT");
+
+        return insertResult.rows;
+    } catch (error) {
+        await client.query("ROLLBACK");
+        throw error;
+    } finally {
+        client.release();
+    }
+};
+
 export {
     getPlansService,
     getPlanByIdService,
@@ -637,4 +772,5 @@ export {
     updatePlanService,
     deletePlanService,
     copyPlanService,
+    addWorkoutsToPlanService
 };

@@ -26,9 +26,30 @@ const planIdParamSchema = z.strictObject({
     id: z.uuid(),
 });
 
-const scheduleWorkoutSchema = z.strictObject({
-    workout_id: z.uuid(),
-    day_number: z.number().int().min(1).max(365),
+const scheduleWorkoutsSchema = z.strictObject({
+    workouts: z.array(
+        z.strictObject({
+            workout_id: z.uuid(),
+            day_number: z.number().int().min(1).max(365),
+        }),
+    )
+        .min(1)
+        .max(365)
+        .superRefine((workouts, ctx) => {
+            const seenDays = new Set<number>();
+
+            workouts.forEach((workout, index) => {
+                if (seenDays.has(workout.day_number)) {
+                    ctx.addIssue({
+                        code: "custom",
+                        path: [index, "day_number"],
+                        message: "A workout is already assigned to this day in the request",
+                    });
+                }
+
+                seenDays.add(workout.day_number);
+            });
+        }),
 });
 
 const updateScheduledWorkoutSchema = z.strictObject({
@@ -45,7 +66,7 @@ export {
     planDayParamsSchema,
     updatePlanSchema,
     planIdParamSchema,
-    scheduleWorkoutSchema,
+    scheduleWorkoutsSchema,
     updateScheduledWorkoutSchema,
     scheduledWorkoutParamsSchema,
 };
