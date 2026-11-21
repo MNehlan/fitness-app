@@ -7,7 +7,9 @@ import {
     updatePlan,
     deletePlan,
     copyPlan,
-    addWorkoutsToPlan
+    addWorkoutsToPlan,
+    updateScheduledWorkout,
+    removeScheduledWorkout
 } from "../controllers/planController.js";
 import authMiddleware from "../middleware/authMiddleware.js";
 
@@ -23,5 +25,7 @@ router.patch("/:id", updatePlan);
 router.delete("/:id", deletePlan);
 router.post("/:id/copy", copyPlan);
 router.post("/:id/workouts", addWorkoutsToPlan);
+router.patch("/:id/workouts/:planWorkoutId", updateScheduledWorkout);
+router.delete("/:id/workouts/:planWorkoutId", removeScheduledWorkout);
 
 export default router;

@@ -84,6 +84,20 @@ type ScheduleWorkoutInput = {
     day_number: number;
 };
 
+type UpdatedScheduledWorkout = {
+    id: string;
+    plan_id: string;
+    workout_id: string;
+    day_number: number;
+};
+
+type RemovedScheduledWorkout = {
+    id: string;
+    plan_id: string;
+    workout_id: string;
+    day_number: number;
+};
+
 const getPlansService = async (
     userId: string | null,
 ): Promise<PlanSummary[]> => {
@@ -674,8 +688,7 @@ const addWorkoutsToPlanService = async (
 
         // 2. Validate requested day numbers against plan duration.
         const invalidDays = workouts.filter(
-            (workout) =>
-                workout.day_number > plan.duration_days,
+            (workout) => workout.day_number > plan.duration_days,
         );
 
         if (invalidDays.length > 0) {
@@ -703,16 +716,11 @@ const addWorkoutsToPlanService = async (
         );
 
         if (availableWorkoutsResult.rowCount !== workoutIds.length) {
-            throw new AppError(
-                "One or more workouts were not found",
-                404,
-            );
+            throw new AppError("One or more workouts were not found", 404);
         }
 
         // 4. Check whether requested days are already occupied.
-        const requestedDays = workouts.map(
-            (workout) => workout.day_number,
-        );
+        const requestedDays = workouts.map((workout) => workout.day_number);
 
         const occupiedDaysResult = await client.query<{
             day_number: number;
@@ -765,6 +773,153 @@ const addWorkoutsToPlanService = async (
     }
 };
 
+const updateScheduledWorkoutService = async (
+    planId: string,
+    planWorkoutId: string,
+    userId: string,
+    dayNumber: number,
+): Promise<UpdatedScheduledWorkout> => {
+    const client = await pool.connect();
+
+    try {
+        await client.query("BEGIN");
+
+        // 1. Verify ownership and lock the plan.
+        const planResult = await client.query<{
+            id: string;
+            duration_days: number;
+        }>(
+            `
+                SELECT id, duration_days
+                FROM plans
+                WHERE id = $1 AND user_id = $2
+                FOR UPDATE;
+            `,
+            [planId, userId],
+        );
+
+        const plan = planResult.rows[0];
+
+        if (!plan) {
+            throw new AppError("Plan not found", 404);
+        }
+
+        // 2. Verify that the scheduled workout belongs to this plan.
+        const scheduledResult = await client.query<UpdatedScheduledWorkout>(
+            `
+                SELECT id, plan_id, workout_id, day_number
+                FROM plan_workouts
+                WHERE id = $1 AND plan_id = $2
+                FOR UPDATE;
+            `,
+            [planWorkoutId, planId],
+        );
+
+        const scheduledWorkout = scheduledResult.rows[0];
+
+        if (!scheduledWorkout) {
+            throw new AppError("Scheduled workout not found", 404);
+        }
+
+        // 3. Validate the destination day against plan duration.
+        if (dayNumber > plan.duration_days) {
+            throw new AppError("Day number exceeds the plan duration", 400);
+        }
+
+        // 4. Avoid unnecessary database updates.
+        if (scheduledWorkout.day_number === dayNumber) {
+            await client.query("COMMIT");
+            return scheduledWorkout;
+        }
+
+        // 5. Check whether the destination day is occupied.
+        const occupiedResult = await client.query(
+            `
+                SELECT id
+                FROM plan_workouts
+                WHERE plan_id = $1
+                  AND day_number = $2
+                  AND id <> $3;
+            `,
+            [planId, dayNumber, planWorkoutId],
+        );
+
+        if (occupiedResult.rows.length > 0) {
+            throw new AppError("This day already has a scheduled workout", 409);
+        }
+
+        // 6. Update the scheduled workout.
+        const updateResult = await client.query<UpdatedScheduledWorkout>(
+            `
+                UPDATE plan_workouts
+                SET day_number = $1
+                WHERE id = $2 AND plan_id = $3
+                RETURNING id, plan_id, workout_id, day_number;
+            `,
+            [dayNumber, planWorkoutId, planId],
+        );
+
+        await client.query("COMMIT");
+
+        return updateResult.rows[0];
+    } catch (error) {
+        await client.query("ROLLBACK");
+        throw error;
+    } finally {
+        client.release();
+    }
+};
+
+const removeScheduledWorkoutService = async (
+    planId: string,
+    planWorkoutId: string,
+    userId: string,
+): Promise<RemovedScheduledWorkout> => {
+    const client = await pool.connect();
+
+    try {
+        await client.query("BEGIN");
+
+        const planResult = await client.query(
+            `
+                SELECT id
+                FROM plans
+                WHERE id = $1 AND user_id = $2
+                FOR UPDATE;
+            `,
+            [planId, userId],
+        );
+
+        if (planResult.rows.length === 0) {
+            throw new AppError("Plan not found", 404);
+        }
+
+        const deleteResult = await client.query(
+            `
+                DELETE FROM plan_workouts
+                where id = $1 AND plan_id = $2
+                RETURNING id, plan_id, workout_id, day_number;
+            `,
+            [planWorkoutId, planId],
+        );
+
+        const removedWorkout = deleteResult.rows[0];
+
+        if (!removedWorkout) {
+            throw new AppError("Scheduled Workout not found", 404);
+        }
+
+        await client.query("COMMIT");
+
+        return removedWorkout;
+    } catch (error) {
+        await client.query("ROLLBACK");
+        throw error;
+    } finally {
+        client.release;
+    }
+};
+
 export {
     getPlansService,
     getPlanByIdService,
@@ -772,5 +927,7 @@ export {
     updatePlanService,
     deletePlanService,
     copyPlanService,
-    addWorkoutsToPlanService
+    addWorkoutsToPlanService,
+    updateScheduledWorkoutService,
+    removeScheduledWorkoutService
 };

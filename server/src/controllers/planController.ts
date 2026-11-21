@@ -8,12 +8,16 @@ import {
     deletePlanService,
     copyPlanService,
     addWorkoutsToPlanService,
+    updateScheduledWorkoutService,
+    removeScheduledWorkoutService,
 } from "../services/planService.js";
 import {
     createPlanSchema,
     planIdParamSchema,
     updatePlanSchema,
     scheduleWorkoutsSchema,
+    scheduledWorkoutParamsSchema,
+    updateScheduledWorkoutSchema,
 } from "../schemas/planSchema.js";
 
 const getPlans = async (req: Request, res: Response) => {
@@ -116,6 +120,49 @@ const addWorkoutsToPlan = async (req: Request, res: Response) => {
     });
 };
 
+const updateScheduledWorkout = async (req: Request, res: Response) => {
+    const { id, planWorkoutId } = scheduledWorkoutParamsSchema.parse(
+        req.params,
+    );
+
+    const { day_number } = updateScheduledWorkoutSchema.parse(req.body);
+
+    const userId = req.user!.id;
+
+    const scheduledWorkout = await updateScheduledWorkoutService(
+        id,
+        planWorkoutId,
+        userId,
+        day_number,
+    );
+
+    return sendResponse(res, {
+        statusCode: 200,
+        message: "Scheduled workout updated successfully",
+        data: scheduledWorkout,
+    });
+};
+
+const removeScheduledWorkout = async (req: Request, res: Response) => {
+    const { id, planWorkoutId } = scheduledWorkoutParamsSchema.parse(
+        req.params,
+    );
+
+    const userId = req.user!.id;
+
+    const removedWorkout = await removeScheduledWorkoutService(
+        id,
+        planWorkoutId,
+        userId,
+    );
+
+    return sendResponse(res, {
+        statusCode: 200,
+        message: "Scheduled workout removed successfully",
+        data: removedWorkout,
+    });
+};
+
 export {
     getPlans,
     getPlanById,
@@ -124,4 +171,6 @@ export {
     deletePlan,
     copyPlan,
     addWorkoutsToPlan,
+    updateScheduledWorkout,
+    removeScheduledWorkout
 };
