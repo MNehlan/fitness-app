@@ -4,18 +4,18 @@ import * as z from "zod";
 const createPlanSchema = z.strictObject({
     name: z.string().trim().min(3).max(255),
     description: z.string().trim().optional(),
-    duration_days: z.number().int().min(1).max(365).default(30),
+    duration_days: z.number().int().min(1).max(90).default(30),
 });
 
 const planDayParamsSchema = z.strictObject({
     id: z.uuid(),
-    dayNumber: z.coerce.number().int().min(1).max(365),
+    dayNumber: z.coerce.number().int().min(1).max(90),
 });
 
 const updatePlanSchema = createPlanSchema
     .omit({ duration_days: true })
     .extend({
-        duration_days: z.number().int().min(1).max(365).optional(),
+        duration_days: z.number().int().min(1).max(90).optional(),
     })
     .partial()
     .refine((data) => Object.keys(data).length > 0, {
@@ -30,11 +30,11 @@ const scheduleWorkoutsSchema = z.strictObject({
     workouts: z.array(
         z.strictObject({
             workout_id: z.uuid(),
-            day_number: z.number().int().min(1).max(365),
+            day_number: z.number().int().min(1).max(90),
         }),
     )
         .min(1)
-        .max(365)
+        .max(90)
         .superRefine((workouts, ctx) => {
             const seenDays = new Set<number>();
 
@@ -53,7 +53,7 @@ const scheduleWorkoutsSchema = z.strictObject({
 });
 
 const updateScheduledWorkoutSchema = z.strictObject({
-    day_number: z.number().int().min(1).max(365),
+    day_number: z.number().int().min(1).max(90),
 });
 
 const scheduledWorkoutParamsSchema = z.strictObject({

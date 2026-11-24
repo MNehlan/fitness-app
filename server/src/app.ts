@@ -8,7 +8,7 @@ import authRoutes from "./routes/authRoutes.js";
 import planRoutes from "./routes/planRoutes.js";
 
 //error middleware
-import errorHandler from "./middleware/errorHandler.js";
+import errorMiddleware from "./middleware/errorMiddleware.js";
 import AppError from "./utils/AppError.js";
 import { env } from "./config/env.js";
 
@@ -33,7 +33,6 @@ app.use((req, _res, next) => {
     next(new AppError(`Couldn't find ${req.originalUrl} route`, 404));
 });
 
-// Error-handling middleware must come after routes
-app.use(errorHandler);
+app.use(errorMiddleware);
 
 export default app;

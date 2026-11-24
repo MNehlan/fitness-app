@@ -127,9 +127,13 @@ const getPlanByIdService = async (
     planId: string,
     userId: string | null,
 ): Promise<PlanDetails> => {
-    // 1. Check whether the plan exists and is accessible.
-    const planResult = await pool.query<Omit<PlanDetails, "days">>(
-        `
+    const client = await pool.connect();
+    try {
+        await client.query("BEGIN ISOLATION LEVEL REPEATABLE READ");
+
+        // 1. Check whether the plan exists and is accessible.
+        const planResult = await client.query<Omit<PlanDetails, "days">>(
+            `
             SELECT
                 id,
                 name,
@@ -139,18 +143,18 @@ const getPlanByIdService = async (
             WHERE id = $1
                 AND (user_id IS NULL OR user_id = $2);
         `,
-        [planId, userId],
-    );
+            [planId, userId],
+        );
 
-    const plan = planResult.rows[0];
+        const plan = planResult.rows[0];
 
-    if (!plan) {
-        throw new AppError("Plan not found", 404);
-    }
+        if (!plan) {
+            throw new AppError("Plan not found", 404);
+        }
 
-    // 2. Fetch scheduled workouts belonging to this plan.
-    const workoutsResult = await pool.query<ScheduledWorkoutSummary>(
-        `
+        // 2. Fetch scheduled workouts belonging to this plan.
+        const workoutsResult = await client.query<ScheduledWorkoutSummary>(
+            `
             SELECT
                 pw.day_number,
                 w.id AS workout_id,
@@ -161,38 +165,46 @@ const getPlanByIdService = async (
             WHERE pw.plan_id = $1
             ORDER BY pw.day_number;
         `,
-        [planId],
-    );
+            [planId],
+        );
 
-    // 3. Index scheduled workouts by day number.
-    const workoutsByDay = new Map(
-        workoutsResult.rows.map((workout) => [
-            workout.day_number,
-            {
-                id: workout.workout_id,
-                name: workout.workout_name,
+        // 3. Index scheduled workouts by day number.
+        const workoutsByDay = new Map(
+            workoutsResult.rows.map((workout) => [
+                workout.day_number,
+                {
+                    id: workout.workout_id,
+                    name: workout.workout_name,
+                },
+            ]),
+        );
+
+        // 4. Generate every day and attach its workout, if one exists.
+        const days: PlanDay[] = Array.from(
+            { length: plan.duration_days },
+            (_, index) => {
+                const dayNumber = index + 1;
+
+                return {
+                    day_number: dayNumber,
+                    workout: workoutsByDay.get(dayNumber) ?? null,
+                };
             },
-        ]),
-    );
+        );
 
-    // 4. Generate every day and attach its workout, if one exists.
-    const days: PlanDay[] = Array.from(
-        { length: plan.duration_days },
-        (_, index) => {
-            const dayNumber = index + 1;
+        await client.query("COMMIT");
 
-            return {
-                day_number: dayNumber,
-                workout: workoutsByDay.get(dayNumber) ?? null,
-            };
-        },
-    );
-
-    // 5. Return the complete plan structure.
-    return {
-        ...plan,
-        days,
-    };
+        // 5. Return the complete plan structure.
+        return {
+            ...plan,
+            days,
+        };
+    } catch (error) {
+        await client.query("ROLLBACK");
+        throw error;
+    } finally {
+        client.release();
+    }
 };
 
 const createPlanService = async (
@@ -411,7 +423,8 @@ const copyPlanService = async (
                     duration_days
                 FROM plans
                 WHERE id = $1
-                    AND (user_id IS NULL OR user_id = $2);
+                    AND (user_id IS NULL OR user_id = $2)
+                FOR UPDATE;
             `,
             [planId, userId],
         );
@@ -916,7 +929,7 @@ const removeScheduledWorkoutService = async (
         await client.query("ROLLBACK");
         throw error;
     } finally {
-        client.release;
+        client.release();
     }
 };
 
@@ -929,5 +942,5 @@ export {
     copyPlanService,
     addWorkoutsToPlanService,
     updateScheduledWorkoutService,
-    removeScheduledWorkoutService
+    removeScheduledWorkoutService,
 };

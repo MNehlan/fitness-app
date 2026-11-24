@@ -11,7 +11,7 @@ const register = async (req: Request, res: Response) => {
     const resultValidation = registerSchema.safeParse(req.body);
 
     if (!resultValidation.success) {
-        throw new AppError("Invalid registration fields", 400);
+        throw resultValidation.error;
     }
 
     const { name, email, password } = resultValidation.data;
@@ -35,7 +35,7 @@ const login = async (req: Request, res: Response) => {
     const resultValidation = loginSchema.safeParse(req.body);
 
     if (!resultValidation.success) {
-        throw new AppError("Invalid login fields", 400);
+        throw resultValidation.error;
     }
 
     const { email, password } = resultValidation.data;
@@ -58,10 +58,8 @@ const login = async (req: Request, res: Response) => {
         throw new AppError("Invalid email or password", 401);
     }
 
-    const token = jwt.sign(
-        { userId: foundUser.id }, 
-        env.JWT_SECRET, {
-        expiresIn: "1d",
+    const token = jwt.sign({ userId: foundUser.id }, env.JWT_SECRET, {
+        expiresIn: "2d",
     });
 
     return sendResponse(res, {
@@ -70,7 +68,7 @@ const login = async (req: Request, res: Response) => {
             id: foundUser.id,
             name: foundUser.name,
             email: foundUser.email,
-            token
+            token,
         },
         message: "Login successful",
     });

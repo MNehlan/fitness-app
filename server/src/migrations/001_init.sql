@@ -68,13 +68,11 @@ CREATE TABLE
     description TEXT,
     user_id UUID REFERENCES users (id) ON DELETE CASCADE,
     source_plan_id UUID REFERENCES plans (id) ON DELETE SET NULL,
-    duration_days INTEGER NOT NULL CHECK (duration_days BETWEEN 1 AND 365),
+    duration_days INTEGER NOT NULL CHECK (duration_days BETWEEN 1 AND 90),
     created_at TIMESTAMPTZ NOT NULL DEFAULT now (),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now (),
     UNIQUE (user_id, source_plan_id)
   );
-
-CREATE INDEX idx_plans_user_id ON plans (user_id);
 
 CREATE INDEX idx_plans_source_plan_id ON plans (source_plan_id);
 
@@ -83,7 +81,7 @@ CREATE TABLE
     id UUID PRIMARY KEY DEFAULT gen_random_uuid (),
     plan_id UUID NOT NULL REFERENCES plans (id) ON DELETE CASCADE,
     workout_id UUID NOT NULL REFERENCES workouts (id) ON DELETE CASCADE,
-    day_number INTEGER NOT NULL CHECK (day_number > 0),
+    day_number INTEGER NOT NULL CHECK (day_number BETWEEN 1 AND 90),
     UNIQUE (plan_id, day_number)
   );
 

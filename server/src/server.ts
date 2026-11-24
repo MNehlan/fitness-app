@@ -23,7 +23,7 @@ async function startServer() {
 
     let isShutdown = false;
 
-    process.on("SIGINT", () => {
+    const shutdown = () => {
         if (isShutdown) return;
         isShutdown = true;
         server.close(async () => {
@@ -34,7 +34,10 @@ async function startServer() {
                 console.error("Error during shutdown", error);
             }
         });
-    });
+
+        process.on("SIGINT", shutdown);
+        process.on("SIGTERM", shutdown);
+    };
 }
 
 startServer();
