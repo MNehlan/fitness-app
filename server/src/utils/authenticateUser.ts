@@ -4,15 +4,7 @@ import AppError from "./AppError.js";
 import { env } from "../config/env.js";
 import pool from "../db.js";
 
-const authenticateUser = async (authorization: string) => {
-    const match = authorization?.match(/^Bearer\s+(.+)$/i);
-
-    if (!match) {
-        throw new AppError("Authentication required", 401);
-    }
-
-    const token = match[1].trim();
-
+const authenticateUser = async (token: string) => {
     const decoded = jwt.verify(token, env.JWT_SECRET);
 
     const payloadResult = z

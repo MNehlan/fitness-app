@@ -1,18 +1,19 @@
 import type { Request, Response, NextFunction } from "express";
 import authenticateUser from "../utils/authenticateUser.js";
+import AppError from "../utils/AppError.js";
 
 const optionalAuthMiddleware = async (
     req: Request,
     _res: Response,
     next: NextFunction,
 ) => {
-    const authorization = req.get("Authorization");
+    const token = req.cookies?.token;
 
-    if (!authorization) {
+    if (!token) {
         return next();
     }
 
-    const user = await authenticateUser(authorization);
+    const user = await authenticateUser(token);
 
     req.user = {
         id: user.id,

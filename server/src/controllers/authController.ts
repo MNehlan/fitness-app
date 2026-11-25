@@ -62,15 +62,37 @@ const login = async (req: Request, res: Response) => {
         expiresIn: "2d",
     });
 
+    res.cookie("token", token, {
+        httpOnly: true,
+        secure: env.NODE_ENV === "production",
+        sameSite: "lax",
+        maxAge: 2 * 24 * 60 * 60 * 1000,
+        path: "/",
+    });
+
     return sendResponse(res, {
         statusCode: 200,
         data: {
             id: foundUser.id,
             name: foundUser.name,
             email: foundUser.email,
-            token,
         },
         message: "Login successful",
     });
 };
-export { register, login };
+
+const logout = async (_req: Request, res: Response) => {
+    res.clearCookie("token", {
+        httpOnly: true,
+        secure: env.NODE_ENV === "production",
+        sameSite: "lax",
+        path: "/",
+    });
+
+    return sendResponse(res, {
+        statusCode: 200,
+        message: "Logout successful",
+    });
+};
+
+export { register, login, logout };

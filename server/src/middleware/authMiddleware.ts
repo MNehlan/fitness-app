@@ -7,13 +7,13 @@ const authMiddleware = async (
     _res: Response,
     next: NextFunction,
 ) => {
-    const authorization = req.get("Authorization");
+    const token = req.cookies?.token;
 
-    if (!authorization) {
+    if (typeof token !== "string" || !token) {
         throw new AppError("Authentication required", 401);
     }
 
-    const user = await authenticateUser(authorization);
+    const user = await authenticateUser(token);
 
     req.user = {
         id: user.id,
