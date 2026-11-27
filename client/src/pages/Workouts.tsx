@@ -1,9 +1,11 @@
 import { useEffect, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import api from '../api/api';
-import WorkoutForm from '../components/WorkoutForm';
+import axios from 'axios';
+import WorkoutBuilder from '../components/WorkoutBuilder';
 import WorkoutCard from '../components/WorkoutCard';
-import type { Workout, WorkoutFormState } from '../types/workout';
+import type { Workout, WorkoutFormState, WorkoutExerciseInput, Difficulty } from '../types/workout';
+import type { Exercise } from '../types/exercise';
 import useAuth from '../context/useAuth';
 
 const Workouts = () => {
@@ -12,14 +14,13 @@ const Workouts = () => {
   const location = useLocation();
 
   const [workouts, setWorkouts] = useState<Workout[]>([]);
-  const [workoutForm, setWorkoutForm] = useState<WorkoutFormState>({
-    name: '',
-    difficulty: 'medium',
-  });
+  const [exercises, setExercises] = useState<Exercise[]>([]);
 
   const [loading, setLoading] = useState(true);
+  const [exercisesLoading, setExercisesLoading] = useState(true);
   const [adding, setAdding] = useState(false);
   const [fetchError, setFetchError] = useState<string | null>(null);
+  const [exerciseError, setExerciseError] = useState<string | null>(null);
   const [createError, setCreateError] = useState<string | null>(null);
 
   const [deletingIds, setDeletingIds] = useState<Set<string>>(() => new Set());
@@ -36,17 +37,32 @@ const Workouts = () => {
   useEffect(() => {
     const fetchWorkouts = async () => {
       try {
+        setLoading(true);
         const { data } = await api.get('/workouts');
         setWorkouts(data.data);
       } catch (error) {
-        console.error(error);
+        console.error('Failed to load workouts', error);
         setFetchError('Failed to load workouts. Please try again.');
       } finally {
         setLoading(false);
       }
     };
 
+    const fetchExercises = async () => {
+      try {
+        setExercisesLoading(true);
+        const { data } = await api.get('/exercises');
+        setExercises(data.data);
+      } catch (error) {
+        console.error('Failed to load exercises', error);
+        setExerciseError('Failed to load exercises. You can still browse your workout library.');
+      } finally {
+        setExercisesLoading(false);
+      }
+    };
+
     fetchWorkouts();
+    fetchExercises();
   }, []);
 
   const requireAuthentication = () => {
@@ -62,51 +78,33 @@ const Workouts = () => {
     return true;
   };
 
-
-  // Handle input changes (create form)
-  const handleChange = (
-    e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>,
-  ) => {
-    const { name, value } = e.target;
-
-    setWorkoutForm((prev) => ({
-      ...prev,
-      [name]: value,
-    }));
-  };
-
-  // Create function
-  const createWorkout = async () => {
+  const createWorkout = async (payload: {
+    name: string;
+    difficulty: Difficulty;
+    exercises: WorkoutExerciseInput[];
+  }): Promise<boolean> => {
     if (!requireAuthentication()) {
-      return;
-    }
-
-    if (!workoutForm.name.trim()) {
-      return;
+      return false;
     }
 
     try {
       setCreateError(null);
       setAdding(true);
-      const { data } = await api.post('/workouts/', workoutForm);
+      const { data } = await api.post('/workouts/', payload);
 
       const newWorkout: Workout = data.data;
 
       setWorkouts((prev) => [...prev, newWorkout]);
-
-      setWorkoutForm({
-        name: '',
-        difficulty: 'medium',
-      });
+      return true;
     } catch (error) {
-      console.error('Failed to create', error);
-      setCreateError('Failed to create workout. Please try again.');
+      console.error('Failed to create workout', error);
+      setCreateError(getApiErrorMessage(error, 'Failed to create workout. Please try again.'));
+      return false;
     } finally {
       setAdding(false);
     }
   };
 
-  // Delete function
   const deleteWorkout = async (id: string) => {
     if (!requireAuthentication()) {
       return;
@@ -137,7 +135,6 @@ const Workouts = () => {
     }
   };
 
-  // Start editing a given workout — pre-fills the edit form
   const startEditing = (workout: Workout) => {
     if (!requireAuthentication()) {
       return;
@@ -151,14 +148,12 @@ const Workouts = () => {
     setUpdateError(null);
   };
 
-  // Cancel editing without saving
   const cancelEditing = () => {
     setEditingId(null);
     setEditForm({ name: '', difficulty: 'medium' });
     setUpdateError(null);
   };
 
-  // Handle input changes for the edit form
   const handleEditChange = (
     e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>,
   ) => {
@@ -170,7 +165,6 @@ const Workouts = () => {
     }));
   };
 
-  // Update function
   const updateWorkout = async (id: string) => {
     if (!requireAuthentication()) {
       return;
@@ -195,11 +189,12 @@ const Workouts = () => {
       setEditForm({ name: '', difficulty: 'medium' });
     } catch (error) {
       console.error('Failed to update', error);
-      setUpdateError('Failed to update workout. Please try again.');
+      setUpdateError(getApiErrorMessage(error, 'Failed to update workout. Please try again.'));
     } finally {
       setUpdatingId(null);
     }
   };
+
 
   return (
     <div className="mx-auto w-full max-w-5xl">
@@ -213,13 +208,14 @@ const Workouts = () => {
       </header>
 
       <div className="space-y-8">
-        <WorkoutForm
-          workoutForm={workoutForm}
+        <WorkoutBuilder
+          availableExercises={exercises}
+          exerciseLoading={exercisesLoading}
+          exerciseError={exerciseError}
           onSubmit={createWorkout}
-          onChange={handleChange}
           error={createError}
           loading={adding || authLoading}
-          loadingLabel={authLoading ? 'Checking session...' : 'Adding workout...'}
+          loadingLabel={authLoading ? 'Checking session...' : 'Creating workout...'}
         />
 
         <section aria-labelledby="workout-library-heading">
@@ -256,7 +252,7 @@ const Workouts = () => {
             </div>
           )}
 
-          {!loading && !fetchError && workouts.length > 0 && (
+          {!loading && workouts.length > 0 && (
             <div className="grid gap-4 md:grid-cols-2">
               {workouts.map((workout) => (
                 <WorkoutCard
@@ -282,6 +278,15 @@ const Workouts = () => {
       </div>
     </div>
   );
+};
+
+const getApiErrorMessage = (error: unknown, fallback: string): string => {
+  if (!axios.isAxiosError(error)) return fallback;
+  const status = error.response?.status;
+  if (status !== undefined && status >= 500) return fallback;
+  const message = error.response?.data?.message;
+  if (typeof message === 'string' && message.trim()) return message;
+  return fallback;
 };
 
 export default Workouts;

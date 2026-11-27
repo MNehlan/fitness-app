@@ -1,3 +1,4 @@
+import { Link } from 'react-router-dom';
 import type React from 'react';
 import type { Workout, WorkoutFormState } from '../types/workout';
 import WorkoutForm from './WorkoutForm';
@@ -64,7 +65,15 @@ const WorkoutCard = ({
   return (
     <article className="flex h-full flex-col rounded-lg border border-border bg-surface p-5 sm:p-6">
       <div className="flex items-start justify-between gap-4">
-        <h2 className="text-lg font-semibold text-text">{workout.name}</h2>
+        <div>
+          <h2 className="text-lg font-semibold text-text">{workout.name}</h2>
+          <Link
+            to={`/workouts/${workout.id}`}
+            className="mt-1 inline-block text-sm font-medium text-primary hover:underline"
+          >
+            View details & sets →
+          </Link>
+        </div>
         <span className="inline-flex items-center rounded-full bg-background px-2.5 py-1 text-xs font-medium capitalize text-text-secondary border border-border">
           {workout.difficulty}
         </span>

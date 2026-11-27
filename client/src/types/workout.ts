@@ -4,6 +4,8 @@ export type Workout = {
   id: string;
   name: string;
   difficulty: Difficulty;
+  created_at: string;
+  updated_at: string;
 };
 
 export interface CreateWorkout {
@@ -14,4 +16,45 @@ export interface CreateWorkout {
 export interface WorkoutFormState {
   name: string;
   difficulty: Difficulty;
+}
+
+export interface WorkoutSetInput {
+  reps: number;
+  weight?: number | null;
+}
+
+export interface WorkoutExerciseInput {
+  exerciseId: string;
+  sets: WorkoutSetInput[];
+}
+
+export interface CreateWorkoutPayload {
+  name: string;
+  difficulty: Difficulty;
+  exercises: WorkoutExerciseInput[];
+}
+
+export interface WorkoutSetResponse {
+  id: string;
+  set_number: number;
+  reps: number;
+  weight: string | null;
+}
+
+export interface WorkoutExerciseResponse {
+  workoutExerciseId: string;
+  id: string;
+  name: string;
+  description: string | null;
+  position: number;
+  sets: WorkoutSetResponse[];
+}
+
+export interface WorkoutDetailResponse {
+  id: string;
+  name: string;
+  difficulty: Difficulty;
+  created_at: string;
+  updated_at: string;
+  exercises: WorkoutExerciseResponse[];
 }

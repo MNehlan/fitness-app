@@ -1,0 +1,166 @@
+import { useEffect, useState } from 'react';
+import { Link, useParams } from 'react-router-dom';
+import axios from 'axios';
+import api from '../api/api';
+import type { WorkoutDetailResponse } from '../types/workout';
+
+
+const WorkoutDetail = () => {
+  const { id } = useParams<{ id: string }>();
+    
+  const [workout, setWorkout] = useState<WorkoutDetailResponse | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [fetchError, setFetchError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    const controller = new AbortController();
+    setWorkout(null);
+    setFetchError(null);
+    if (!id) {
+      setFetchError('Workout ID is missing.');
+      setLoading(false);
+      return () => { active = false; controller.abort(); };
+    }
+
+    const fetchWorkoutDetail = async () => {
+      try {
+        setLoading(true);
+        const { data } = await api.get(`/workouts/${id}`, { signal: controller.signal });
+        if (active) setWorkout(data.data);
+      } catch (error) {
+        if (!active || axios.isCancel(error)) return;
+        console.error('Failed to fetch workout details', error);
+        if (axios.isAxiosError(error) && error.response?.status === 404) {
+          setFetchError('Workout not found.');
+        } else {
+          setFetchError('Failed to load workout details. Please check your connection and try again.');
+        }
+      } finally {
+        if (active) setLoading(false);
+      }
+    };
+
+    fetchWorkoutDetail();
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [id]);
+
+  if (loading) {
+    return (
+      <div className="mx-auto w-full max-w-4xl py-12 text-center">
+        <p role="status" aria-live="polite" className="text-sm text-text-secondary">
+          Loading workout details...
+        </p>
+      </div>
+    );
+  }
+
+  if (fetchError || !workout) {
+    return (
+      <div className="mx-auto w-full max-w-4xl py-12 text-center">
+        <div className="rounded-lg border border-border bg-surface px-6 py-10 shadow-xs">
+          <h2 className="text-lg font-semibold text-error">Workout unavailable</h2>
+          <p className="mt-2 text-sm text-text-secondary">{fetchError || 'Workout not found.'}</p>
+          <div className="mt-6">
+            <Link
+              to="/workouts"
+              className="inline-flex rounded-md bg-primary px-4 py-2 text-sm font-medium text-white transition hover:bg-primary-hover"
+            >
+              Back to Workouts
+            </Link>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="mx-auto w-full max-w-4xl space-y-8">
+      <div>
+        <Link
+          to="/workouts"
+          className="inline-flex items-center text-sm font-medium text-primary hover:underline"
+        >
+          ← Back to Workouts
+        </Link>
+      </div>
+
+      <header className="flex flex-wrap items-start justify-between gap-4 rounded-lg border border-border bg-surface p-6">
+        <div>
+          <div className="flex items-center gap-3">
+            <h1 className="text-2xl font-semibold text-text sm:text-3xl">{workout.name}</h1>
+            <span className="inline-flex items-center rounded-full bg-background px-3 py-1 text-xs font-medium capitalize text-text-secondary border border-border">
+              {workout.difficulty}
+            </span>
+          </div>
+          <p className="mt-2 text-xs text-text-secondary">
+            Created on {new Date(workout.created_at).toLocaleDateString()}
+          </p>
+        </div>
+      </header>
+
+      <section aria-labelledby="workout-exercises-heading" className="space-y-4">
+        <h2 id="workout-exercises-heading" className="text-xl font-semibold text-text">
+          Exercises & Planned Sets ({workout.exercises.length})
+        </h2>
+
+        {workout.exercises.length === 0 ? (
+          <div className="rounded-lg border border-border bg-surface px-6 py-8 text-center">
+            <p className="text-sm text-text-secondary">No exercises have been added to this workout yet.</p>
+          </div>
+        ) : (
+          <div className="space-y-4">
+            {workout.exercises.map((exercise) => (
+              <article
+                key={exercise.workoutExerciseId}
+                className="rounded-lg border border-border bg-surface p-5 sm:p-6 shadow-xs space-y-4"
+              >
+                <div className="flex items-start justify-between gap-4">
+                  <div className="flex items-center gap-3">
+                    <span className="flex h-7 w-7 items-center justify-center rounded-full bg-primary-light text-sm font-semibold text-primary">
+                      {exercise.position}
+                    </span>
+                    <div>
+                      <h3 className="text-base font-semibold text-text">{exercise.name}</h3>
+                      {exercise.description && (
+                        <p className="mt-1 text-sm text-text-secondary">{exercise.description}</p>
+                      )}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-sm">
+                    <thead>
+                      <tr className="border-b border-border text-xs font-medium text-text-secondary">
+                        <th className="pb-2.5 font-medium">Set</th>
+                        <th className="pb-2.5 font-medium">Reps</th>
+                        <th className="pb-2.5 font-medium">Weight</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-border/60">
+                      {exercise.sets.map((set) => (
+                        <tr key={set.id}>
+                          <td className="py-2.5 font-medium text-text">#{set.set_number}</td>
+                          <td className="py-2.5 text-text">{set.reps} reps</td>
+                          <td className="py-2.5 text-text-secondary">
+                            {set.weight !== null ? `${set.weight} kg` : 'Not specified'}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </article>
+            ))}
+          </div>
+        )}
+      </section>
+    </div>
+  );
+};
+
+export default WorkoutDetail;
