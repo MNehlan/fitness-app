@@ -1,3 +1,4 @@
+import { useId } from 'react';
 import type React from 'react';
 import type { ExerciseFormState } from '../types/exercise';
 
@@ -11,6 +12,8 @@ interface ExerciseFormProps {
   loading: boolean;
   submitLabel?: string;
   loadingLabel?: string;
+  title?: string;
+  description?: string;
 }
 
 const ExerciseForm = ({
@@ -19,47 +22,72 @@ const ExerciseForm = ({
   onChange,
   error,
   loading,
-  submitLabel,
-  loadingLabel,
+  submitLabel = 'Add exercise',
+  loadingLabel = 'Adding exercise...',
+  title = 'Add an exercise',
+  description = 'Add an exercise to your personal library.',
 }: ExerciseFormProps) => {
-  //handle form submit
-  const handleSubmit = (e: React.FormEvent) => {
+  const id = useId();
+  const nameId = `${id}-name`;
+  const descriptionId = `${id}-description`;
+
+  const handleSubmit = (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
     onSubmit();
   };
 
   return (
-    <div className='text-gray-200 bg-gray-700'>
-      <h2>Exercise Form</h2>
-      {error && <p>{error}</p>}
-      <form
-        className='flex flex-col'
-        onSubmit={handleSubmit}
-      >
-        <label htmlFor='name'>Name</label>
-        <input
-          type='text'
-          className='bg-white text-gray-900'
-          name='name'
-          value={exerciseForm.name}
-          onChange={onChange}
-          required
-        />
-        <label htmlFor='description'>Description</label>
-        <textarea
-          className='bg-white text-gray-900'
-          name='description'
-          value={exerciseForm.description}
-          onChange={onChange}
-        />
+    <section className="rounded-lg border border-border bg-surface p-5 sm:p-6">
+      <header className="mb-5">
+        <h2 className="text-lg font-semibold text-text">{title}</h2>
+        <p className="mt-1 text-sm leading-6 text-text-secondary">{description}</p>
+      </header>
+
+      {error && (
+        <p role="alert" className="mb-4 rounded-md bg-error/10 px-3 py-2 text-sm text-error">
+          {error}
+        </p>
+      )}
+
+      <form className="space-y-4" onSubmit={handleSubmit}>
+        <div>
+          <label htmlFor={nameId} className="mb-1.5 block text-sm font-medium text-text">
+            Name <span aria-hidden="true">*</span>
+          </label>
+          <input
+            id={nameId}
+            type="text"
+            name="name"
+            value={exerciseForm.name}
+            onChange={onChange}
+            required
+            className="w-full rounded-md border border-border bg-surface px-3 py-2.5 text-text outline-none focus-visible:border-primary focus-visible:ring-2 focus-visible:ring-primary/20"
+          />
+        </div>
+
+        <div>
+          <label htmlFor={descriptionId} className="mb-1.5 block text-sm font-medium text-text">
+            Description
+          </label>
+          <textarea
+            id={descriptionId}
+            name="description"
+            rows={3}
+            value={exerciseForm.description ?? ''}
+            onChange={onChange}
+            className="w-full resize-y rounded-md border border-border bg-surface px-3 py-2.5 text-text outline-none focus-visible:border-primary focus-visible:ring-2 focus-visible:ring-primary/20"
+          />
+        </div>
+
         <button
-          type='submit'
+          type="submit"
           disabled={loading}
+          className="w-full rounded-md bg-primary px-4 py-2.5 text-sm font-medium text-white transition hover:bg-primary-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-60 sm:w-auto"
         >
-          {loading ? loadingLabel ?? 'Adding...' : submitLabel ?? 'Add'}
+          {loading ? loadingLabel : submitLabel}
         </button>
       </form>
-    </div>
+    </section>
   );
 };
 

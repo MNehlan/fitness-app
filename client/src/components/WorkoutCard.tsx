@@ -1,3 +1,4 @@
+import type React from 'react';
 import type { Workout, WorkoutFormState } from '../types/workout';
 import WorkoutForm from './WorkoutForm';
 
@@ -5,8 +6,8 @@ interface WorkoutCardProps {
   workout: Workout;
   onDelete: (id: string) => void;
   deleteError: string | null;
-  deletingId: string | null;
-  deleteErrorId: string | null;
+  isDeleting: boolean;
+  actionsDisabled: boolean;
   isEditing: boolean;
   editForm: WorkoutFormState;
   onStartEdit: (workout: Workout) => void;
@@ -17,15 +18,14 @@ interface WorkoutCardProps {
   onEditSubmit: (id: string) => void;
   updating: boolean;
   updateError: string | null;
-  updateErrorId: string | null;
 }
 
 const WorkoutCard = ({
   workout,
   onDelete,
   deleteError,
-  deletingId,
-  deleteErrorId,
+  isDeleting,
+  actionsDisabled,
   isEditing,
   editForm,
   onStartEdit,
@@ -34,47 +34,67 @@ const WorkoutCard = ({
   onEditSubmit,
   updating,
   updateError,
-  updateErrorId,
 }: WorkoutCardProps) => {
-  const isDeleting = deletingId === workout.id;
-
   if (isEditing) {
     return (
-      <div className='max-w-xl mx-auto w-full bg-gray-800 rounded-xl shadow-md p-4 text-gray-100'>
+      <article className="space-y-3">
         <WorkoutForm
           workoutForm={editForm}
           onChange={onEditChange}
           onSubmit={() => onEditSubmit(workout.id)}
-          error={updateErrorId === workout.id ? updateError : null}
+          error={updateError}
           loading={updating}
-          submitLabel='Save'
-          loadingLabel='Saving..'
+          submitLabel="Save changes"
+          loadingLabel="Saving changes..."
+          title="Edit workout"
+          description="Update the name or difficulty for this workout."
         />
         <button
+          type="button"
           onClick={onCancelEdit}
           disabled={updating}
+          className="rounded-md border border-border bg-surface px-4 py-2.5 text-sm font-medium text-text transition hover:bg-background focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-60"
         >
           Cancel
         </button>
-      </div>
+      </article>
     );
   }
 
   return (
-    <div className='max-w-xl mx-auto w-full bg-gray-800 rounded-xl shadow-md p-4 text-gray-100'>
-      <h3 className='text-lg font-semibold text-white'>{workout.name}</h3>
-      <p className='text-sm text-gray-400 mt-1'>{workout.difficulty}</p>
-      {deleteErrorId === workout.id && <p>{deleteError}</p>}
-      <div className='flex gap-2 mt-2'>
-        <button onClick={() => onStartEdit(workout)}>Edit</button>
+    <article className="flex h-full flex-col rounded-lg border border-border bg-surface p-5 sm:p-6">
+      <div className="flex items-start justify-between gap-4">
+        <h2 className="text-lg font-semibold text-text">{workout.name}</h2>
+        <span className="inline-flex items-center rounded-full bg-background px-2.5 py-1 text-xs font-medium capitalize text-text-secondary border border-border">
+          {workout.difficulty}
+        </span>
+      </div>
+
+      {deleteError && (
+        <p role="alert" className="mt-4 rounded-md bg-error/15 px-3 py-2 text-sm text-error">
+          {deleteError}
+        </p>
+      )}
+
+      <div className="mt-5 flex flex-wrap gap-2 pt-auto">
         <button
+          type="button"
+          onClick={() => onStartEdit(workout)}
+          disabled={actionsDisabled}
+          className="min-h-10 rounded-md border border-border px-3 py-2 text-sm font-medium text-text transition hover:bg-background focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-60"
+        >
+          Edit
+        </button>
+        <button
+          type="button"
           onClick={() => onDelete(workout.id)}
-          disabled={isDeleting}
+          disabled={isDeleting || actionsDisabled}
+          className="min-h-10 rounded-md border border-error px-3 py-2 text-sm font-medium text-error transition hover:bg-error/15 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-error disabled:cursor-not-allowed disabled:opacity-60"
         >
           {isDeleting ? 'Deleting...' : 'Delete'}
         </button>
       </div>
-    </div>
+    </article>
   );
 };
 

@@ -1,30 +1,30 @@
 import { useEffect, useState } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
 import api from '../api/api';
 import ExerciseForm from '../components/ExerciseForm';
 import type { Exercise, ExerciseFormState } from '../types/exercise';
 import ExerciseCard from '../components/ExerciseCard';
+import useAuth from '../context/useAuth';
 
 const Exercises = () => {
+  const { user, loading: authLoading } = useAuth();
+  const navigate = useNavigate();
+  const location = useLocation();
+
   const [exercises, setExercises] = useState<Exercise[]>([]);
   const [exerciseForm, setExerciseForm] = useState<ExerciseFormState>({
     name: '',
     description: '',
   });
 
-  //Loading states
   const [loading, setLoading] = useState(true);
   const [adding, setAdding] = useState(false);
-
-  //Error states
   const [fetchError, setFetchError] = useState<string | null>(null);
   const [createError, setCreateError] = useState<string | null>(null);
 
-  //Delete state
-  const [deletingId, setDeletingId] = useState<string | null>(null);
-  const [deleteError, setDeleteError] = useState<string | null>(null);
-  const [deleteErrorId, setDeleteErrorId] = useState<string | null>(null);
+  const [deletingIds, setDeletingIds] = useState<Set<string>>(() => new Set());
+  const [deleteErrors, setDeleteErrors] = useState<Record<string, string>>({});
 
-  //Update state
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editForm, setEditForm] = useState<ExerciseFormState>({
     name: '',
@@ -32,7 +32,6 @@ const Exercises = () => {
   });
   const [updatingId, setUpdatingId] = useState<string | null>(null);
   const [updateError, setUpdateError] = useState<string | null>(null);
-  const [updateErrorId, setUpdateErrorId] = useState<string | null>(null);
 
   useEffect(() => {
     const fetchExercises = async () => {
@@ -50,7 +49,19 @@ const Exercises = () => {
     fetchExercises();
   }, []);
 
-  //Handle input changes
+  const requireAuthentication = () => {
+    if (authLoading) {
+      return false;
+    }
+
+    if (!user) {
+      navigate('/login', { state: { from: location } });
+      return false;
+    }
+
+    return true;
+  };
+
   const handleChange = (
     e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>,
   ) => {
@@ -62,8 +73,11 @@ const Exercises = () => {
     }));
   };
 
-  //Create function
   const createExercise = async () => {
+    if (!requireAuthentication()) {
+      return;
+    }
+
     if (!exerciseForm.name.trim()) {
       return;
     }
@@ -74,58 +88,65 @@ const Exercises = () => {
       const { data } = await api.post('/exercises/', exerciseForm);
 
       const newExercise: Exercise = data.data;
-
       setExercises((prev) => [...prev, newExercise]);
-
-      setExerciseForm({
-        name: '',
-        description: '',
-      });
+      setExerciseForm({ name: '', description: '' });
     } catch (error) {
       console.error('Failed to create', error);
-      setCreateError('Failed to create, Try again');
+      setCreateError('Failed to create exercise. Please try again.');
     } finally {
       setAdding(false);
     }
   };
 
-  //Delete Function
   const deleteExercise = async (id: string) => {
+    if (!requireAuthentication()) {
+      return;
+    }
+
+    setDeleteErrors((prev) => {
+      const next = { ...prev };
+      delete next[id];
+      return next;
+    });
+    setDeletingIds((prev) => new Set(prev).add(id));
+
     try {
-      setDeleteError(null);
-      setDeletingId(id);
-      setDeleteErrorId(null);
       await api.delete(`/exercises/${id}`);
-      setExercises((prev) => prev.filter((ex) => ex.id !== id));
+      setExercises((prev) => prev.filter((exercise) => exercise.id !== id));
     } catch (error) {
       console.error('Failed to delete', error);
-      setDeleteErrorId(id);
-      setDeleteError('Failed to delete. Try again.');
+      setDeleteErrors((prev) => ({
+        ...prev,
+        [id]: 'Failed to delete exercise. Please try again.',
+      }));
     } finally {
-      setDeletingId(null);
+      setDeletingIds((prev) => {
+        const next = new Set(prev);
+        next.delete(id);
+        return next;
+      });
     }
   };
 
-  //Start editing a given exercise — pre-fills the edit form
   const startEditing = (exercise: Exercise) => {
+    if (!requireAuthentication()) {
+      return;
+    }
+
     setEditingId(exercise.id);
     setEditForm({
       name: exercise.name,
       description: exercise.description ?? '',
     });
     setUpdateError(null);
-    setUpdateErrorId(null);
   };
 
-  //Cancel editing without saving
   const cancelEditing = () => {
     setEditingId(null);
     setEditForm({ name: '', description: '' });
     setUpdateError(null);
-    setUpdateErrorId(null);
   };
 
-  //Handle input changes for the edit form
   const handleEditChange = (
     e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>,
   ) => {
@@ -137,73 +158,116 @@ const Exercises = () => {
     }));
   };
 
-  //Update function
   const updateExercise = async (id: string) => {
+    if (!requireAuthentication()) {
+      return;
+    }
+
     if (!editForm.name.trim()) {
       return;
     }
 
     try {
       setUpdateError(null);
-      setUpdateErrorId(null);
       setUpdatingId(id);
 
       const { data } = await api.patch(`/exercises/${id}`, editForm);
       const updatedExercise: Exercise = data.data;
 
       setExercises((prev) =>
-        prev.map((ex) => (ex.id === id ? updatedExercise : ex)),
+        prev.map((exercise) =>
+          exercise.id === id ? updatedExercise : exercise,
+        ),
       );
 
       setEditingId(null);
       setEditForm({ name: '', description: '' });
     } catch (error) {
       console.error('Failed to update', error);
-      setUpdateErrorId(id);
-      setUpdateError('Failed to update. Try again.');
+      setUpdateError('Failed to update exercise. Please try again.');
     } finally {
       setUpdatingId(null);
     }
   };
 
-  if (loading) {
-    return <div className='text-gray-400 p-4'>Loading...</div>;
-  }
-
-  if (fetchError) {
-    return <div className='text-gray-400 p-4'>{fetchError}</div>;
-  }
-
   return (
-    <div>
-      <ExerciseForm
-        onSubmit={createExercise}
-        onChange={handleChange}
-        exerciseForm={exerciseForm}
-        error={createError}
-        loading={adding}
-      />
+    <div className="mx-auto w-full max-w-5xl">
+      <header className="mb-8">
+        <h1 className="text-3xl font-semibold tracking-tight text-text sm:text-4xl">
+          Exercises
+        </h1>
+        <p className="mt-3 max-w-2xl text-base leading-7 text-text-secondary">
+          Browse the exercise library and add exercises to build your own collection.
+        </p>
+      </header>
 
-      <div className='space-y-3 mt-2'>
-        {exercises.map((exercise) => (
-          <ExerciseCard
-            key={exercise.id}
-            exercise={exercise}
-            onDelete={deleteExercise}
-            deleteError={deleteError}
-            deletingId={deletingId}
-            deleteErrorId={deleteErrorId}
-            isEditing={editingId === exercise.id}
-            editForm={editForm}
-            onStartEdit={startEditing}
-            onCancelEdit={cancelEditing}
-            onEditChange={handleEditChange}
-            onEditSubmit={updateExercise}
-            updating={updatingId === exercise.id}
-            updateError={updateError}
-            updateErrorId={updateErrorId}
-          />
-        ))}
+      <div className="space-y-8">
+        <ExerciseForm
+          exerciseForm={exerciseForm}
+          onSubmit={createExercise}
+          onChange={handleChange}
+          error={createError}
+          loading={adding || authLoading}
+          loadingLabel={authLoading ? 'Checking session...' : 'Adding exercise...'}
+        />
+
+        <section aria-labelledby="exercise-library-heading">
+          <header className="mb-4">
+            <h2
+              id="exercise-library-heading"
+              className="text-xl font-semibold text-text"
+            >
+              Exercise library
+            </h2>
+            <p className="mt-1 text-sm text-text-secondary">
+              Explore available exercises and manage your own.
+            </p>
+          </header>
+
+          {fetchError && (
+            <p role="alert" className="rounded-md bg-error/10 px-4 py-3 text-sm text-error">
+              {fetchError}
+            </p>
+          )}
+
+          {loading && (
+            <p role="status" aria-live="polite" className="py-4 text-sm text-text-secondary">
+              Loading exercises...
+            </p>
+          )}
+
+          {!loading && !fetchError && exercises.length === 0 && (
+            <div className="rounded-lg border border-border bg-surface px-5 py-8 text-center sm:px-8">
+              <h3 className="text-base font-semibold text-text">No exercises yet</h3>
+              <p className="mt-2 text-sm leading-6 text-text-secondary">
+                Add an exercise above to start building your library.
+              </p>
+            </div>
+          )}
+
+          {!loading && !fetchError && exercises.length > 0 && (
+            <div className="grid gap-4 md:grid-cols-2">
+              {exercises.map((exercise) => (
+                <ExerciseCard
+                  key={exercise.id}
+                  exercise={exercise}
+                  onDelete={deleteExercise}
+                  deleteError={deleteErrors[exercise.id] ?? null}
+                  isDeleting={deletingIds.has(exercise.id)}
+                  actionsDisabled={authLoading}
+                  isEditing={editingId === exercise.id}
+                  editForm={editForm}
+                  onStartEdit={startEditing}
+                  onCancelEdit={cancelEditing}
+                  onEditChange={handleEditChange}
+                  onEditSubmit={updateExercise}
+                  updating={updatingId === exercise.id}
+                  updateError={updateError}
+                />
+              ))}
+            </div>
+          )}
+        </section>
       </div>
     </div>
   );

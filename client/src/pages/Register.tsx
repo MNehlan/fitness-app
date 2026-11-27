@@ -36,7 +36,7 @@ const Register = () => {
   }
 
   return (
-    <main className="mx-auto flex min-h-[calc(100vh-8rem)] w-full max-w-md items-center px-4 py-10 sm:py-14">
+    <div className="mx-auto w-full max-w-md">
       <section className="w-full rounded-xl border border-border bg-surface p-6 sm:p-8">
         <header className="mb-6">
           <h1 className="text-2xl font-semibold tracking-tight text-text">
@@ -152,7 +152,7 @@ const Register = () => {
           </Link>
         </p>
       </section>
-    </main>
+    </div>
   );
 };
 
