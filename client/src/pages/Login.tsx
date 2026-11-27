@@ -2,6 +2,7 @@ import React, { useState } from "react";
 import { Link, useNavigate, useLocation } from "react-router-dom";
 import useAuth from "../context/useAuth";
 import type { LoginCredentials } from "../types/auth";
+import { getApiErrorMessage, getApiFieldErrors } from "../utils/apiErrors";
 
 const Login = () => {
   const { login } = useAuth();
@@ -15,6 +16,7 @@ const Login = () => {
   });
 
   const [error, setError] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [submitting, setSubmitting] = useState(false);
 
   async function handleLogin(e: React.SubmitEvent<HTMLFormElement>) {
@@ -22,14 +24,23 @@ const Login = () => {
 
     try {
       setError(null);
+      setFieldErrors({});
       setSubmitting(true);
 
       await login(loginData);
 
       const from = location.state?.from?.pathname || "/";
       navigate(from, { replace: true });
-    } catch {
-      setError("Invalid email or password. Please try again.");
+    } catch (requestError) {
+      const apiErrors = getApiFieldErrors(requestError);
+      const recognized = apiErrors.filter(({ field }) => field === "email" || field === "password");
+      setFieldErrors(Object.fromEntries(recognized.map(({ field, message }) => [field, message])));
+      setError(
+        recognized.length === apiErrors.length && recognized.length > 0
+          ? null
+          : apiErrors.find(({ field }) => !field)?.message ??
+            getApiErrorMessage(requestError, "Invalid email or password. Please try again."),
+      );
     } finally {
       setSubmitting(false);
     }
@@ -71,14 +82,18 @@ const Login = () => {
               autoComplete="email"
               value={loginData.email}
               onChange={(e) =>
-                setLoginData((prev) => ({
-                  ...prev,
-                  email: e.target.value,
-                }))
+                {
+                  setLoginData((prev) => ({ ...prev, email: e.target.value }));
+                  setFieldErrors((prev) => ({ ...prev, email: "" }));
+                  setError(null);
+                }
               }
+              aria-invalid={Boolean(fieldErrors.email)}
+              aria-describedby={fieldErrors.email ? "login-email-error" : undefined}
               required
               className="w-full rounded-md border border-border bg-surface px-3 py-2.5 text-text outline-none transition focus-visible:border-primary focus-visible:ring-2 focus-visible:ring-primary/20"
             />
+            {fieldErrors.email && <p id="login-email-error" className="mt-1.5 text-sm text-error">{fieldErrors.email}</p>}
           </div>
 
           <div>
@@ -95,14 +110,18 @@ const Login = () => {
               autoComplete="current-password"
               value={loginData.password}
               onChange={(e) =>
-                setLoginData((prev) => ({
-                  ...prev,
-                  password: e.target.value,
-                }))
+                {
+                  setLoginData((prev) => ({ ...prev, password: e.target.value }));
+                  setFieldErrors((prev) => ({ ...prev, password: "" }));
+                  setError(null);
+                }
               }
+              aria-invalid={Boolean(fieldErrors.password)}
+              aria-describedby={fieldErrors.password ? "login-password-error" : undefined}
               required
               className="w-full rounded-md border border-border bg-surface px-3 py-2.5 text-text outline-none transition focus-visible:border-primary focus-visible:ring-2 focus-visible:ring-primary/20"
             />
+            {fieldErrors.password && <p id="login-password-error" className="mt-1.5 text-sm text-error">{fieldErrors.password}</p>}
           </div>
 
           <button

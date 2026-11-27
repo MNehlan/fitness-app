@@ -19,6 +19,7 @@ interface WorkoutCardProps {
   onEditSubmit: (id: string) => void;
   updating: boolean;
   updateError: string | null;
+  updateFieldErrors: Record<string, string>;
 }
 
 const WorkoutCard = ({
@@ -35,6 +36,7 @@ const WorkoutCard = ({
   onEditSubmit,
   updating,
   updateError,
+  updateFieldErrors,
 }: WorkoutCardProps) => {
   if (isEditing) {
     return (
@@ -44,6 +46,7 @@ const WorkoutCard = ({
           onChange={onEditChange}
           onSubmit={() => onEditSubmit(workout.id)}
           error={updateError}
+          fieldErrors={updateFieldErrors}
           loading={updating}
           submitLabel="Save changes"
           loadingLabel="Saving changes..."

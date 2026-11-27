@@ -1,14 +1,16 @@
 import { useEffect, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import api from '../api/api';
-import axios from 'axios';
 import WorkoutBuilder from '../components/WorkoutBuilder';
 import WorkoutCard from '../components/WorkoutCard';
 import type { Workout, WorkoutFormState, WorkoutExerciseInput, Difficulty } from '../types/workout';
 import type { Exercise } from '../types/exercise';
 import useAuth from '../context/useAuth';
+import { getApiErrorMessage, getApiFieldErrors } from '../utils/apiErrors';
+import { useToast } from '../components/toast/ToastProvider';
 
 const Workouts = () => {
+  const toast = useToast();
   const { user, loading: authLoading } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
@@ -22,6 +24,7 @@ const Workouts = () => {
   const [fetchError, setFetchError] = useState<string | null>(null);
   const [exerciseError, setExerciseError] = useState<string | null>(null);
   const [createError, setCreateError] = useState<string | null>(null);
+  const [createFieldErrors, setCreateFieldErrors] = useState<Record<string, string>>({});
 
   const [deletingIds, setDeletingIds] = useState<Set<string>>(() => new Set());
   const [deleteErrors, setDeleteErrors] = useState<Record<string, string>>({});
@@ -33,6 +36,7 @@ const Workouts = () => {
   });
   const [updatingId, setUpdatingId] = useState<string | null>(null);
   const [updateError, setUpdateError] = useState<string | null>(null);
+  const [updateFieldErrors, setUpdateFieldErrors] = useState<Record<string, string>>({});
 
   useEffect(() => {
     const fetchWorkouts = async () => {
@@ -42,7 +46,7 @@ const Workouts = () => {
         setWorkouts(data.data);
       } catch (error) {
         console.error('Failed to load workouts', error);
-        setFetchError('Failed to load workouts. Please try again.');
+        setFetchError(getApiErrorMessage(error, 'Failed to load workouts. Please try again.'));
       } finally {
         setLoading(false);
       }
@@ -55,7 +59,7 @@ const Workouts = () => {
         setExercises(data.data);
       } catch (error) {
         console.error('Failed to load exercises', error);
-        setExerciseError('Failed to load exercises. You can still browse your workout library.');
+        setExerciseError(getApiErrorMessage(error, 'Failed to load exercises. You can still browse your workout library.'));
       } finally {
         setExercisesLoading(false);
       }
@@ -89,16 +93,26 @@ const Workouts = () => {
 
     try {
       setCreateError(null);
+      setCreateFieldErrors({});
       setAdding(true);
       const { data } = await api.post('/workouts/', payload);
 
       const newWorkout: Workout = data.data;
 
       setWorkouts((prev) => [...prev, newWorkout]);
+      toast.success('Workout created successfully.');
       return true;
     } catch (error) {
       console.error('Failed to create workout', error);
-      setCreateError(getApiErrorMessage(error, 'Failed to create workout. Please try again.'));
+      const apiErrors = getApiFieldErrors(error);
+      const mappedErrors = Object.fromEntries(apiErrors
+        .filter(({ field }) => field === 'name' || field === 'difficulty' || /^exercises\.\d+\.sets\.\d+\.(reps|weight)$/.test(field))
+        .map(({ field, message }) => [field, message]));
+      setCreateFieldErrors(mappedErrors);
+      const formError = apiErrors.find(({ field }) => !field || !Object.hasOwn(mappedErrors, field));
+      setCreateError(formError?.message ?? (Object.keys(mappedErrors).length
+        ? null
+        : getApiErrorMessage(error, 'Failed to create workout. Please try again.')));
       return false;
     } finally {
       setAdding(false);
@@ -120,11 +134,12 @@ const Workouts = () => {
     try {
       await api.delete(`/workouts/${id}`);
       setWorkouts((prev) => prev.filter((w) => w.id !== id));
+      toast.success('Workout deleted successfully.');
     } catch (error) {
       console.error('Failed to delete', error);
       setDeleteErrors((prev) => ({
         ...prev,
-        [id]: 'Failed to delete workout. Please try again.',
+        [id]: getApiErrorMessage(error, 'Failed to delete workout. Please try again.'),
       }));
     } finally {
       setDeletingIds((prev) => {
@@ -146,12 +161,14 @@ const Workouts = () => {
       difficulty: workout.difficulty,
     });
     setUpdateError(null);
+    setUpdateFieldErrors({});
   };
 
   const cancelEditing = () => {
     setEditingId(null);
     setEditForm({ name: '', difficulty: 'medium' });
     setUpdateError(null);
+    setUpdateFieldErrors({});
   };
 
   const handleEditChange = (
@@ -163,6 +180,8 @@ const Workouts = () => {
       ...prev,
       [name]: value,
     }));
+    setUpdateFieldErrors((prev) => ({ ...prev, [name]: '' }));
+    setUpdateError(null);
   };
 
   const updateWorkout = async (id: string) => {
@@ -176,6 +195,7 @@ const Workouts = () => {
 
     try {
       setUpdateError(null);
+      setUpdateFieldErrors({});
       setUpdatingId(id);
 
       const { data } = await api.patch(`/workouts/${id}`, editForm);
@@ -187,9 +207,18 @@ const Workouts = () => {
 
       setEditingId(null);
       setEditForm({ name: '', difficulty: 'medium' });
+      toast.success('Workout updated successfully.');
     } catch (error) {
       console.error('Failed to update', error);
-      setUpdateError(getApiErrorMessage(error, 'Failed to update workout. Please try again.'));
+      const apiErrors = getApiFieldErrors(error);
+      const mappedErrors = Object.fromEntries(apiErrors
+        .filter(({ field }) => field === 'name' || field === 'difficulty')
+        .map(({ field, message }) => [field, message]));
+      setUpdateFieldErrors(mappedErrors);
+      const formError = apiErrors.find(({ field }) => !field || !Object.hasOwn(mappedErrors, field));
+      setUpdateError(formError?.message ?? (Object.keys(mappedErrors).length
+        ? null
+        : getApiErrorMessage(error, 'Failed to update workout. Please try again.')));
     } finally {
       setUpdatingId(null);
     }
@@ -214,6 +243,21 @@ const Workouts = () => {
           exerciseError={exerciseError}
           onSubmit={createWorkout}
           error={createError}
+          fieldErrors={createFieldErrors}
+          onClearFieldError={(field) => {
+            setCreateFieldErrors((prev) => {
+              const next = { ...prev };
+              delete next[field];
+              return next;
+            });
+            setCreateError(null);
+          }}
+          onClearIndexedFieldErrors={() => {
+            setCreateFieldErrors((prev) => Object.fromEntries(
+              Object.entries(prev).filter(([field]) => !/^exercises\.\d+\.sets\.\d+\.(reps|weight)$/.test(field)),
+            ));
+            setCreateError(null);
+          }}
           loading={adding || authLoading}
           loadingLabel={authLoading ? 'Checking session...' : 'Creating workout...'}
         />
@@ -270,6 +314,7 @@ const Workouts = () => {
                   onEditSubmit={updateWorkout}
                   updating={updatingId === workout.id}
                   updateError={updateError}
+                  updateFieldErrors={updateFieldErrors}
                 />
               ))}
             </div>
@@ -278,15 +323,6 @@ const Workouts = () => {
       </div>
     </div>
   );
-};
-
-const getApiErrorMessage = (error: unknown, fallback: string): string => {
-  if (!axios.isAxiosError(error)) return fallback;
-  const status = error.response?.status;
-  if (status !== undefined && status >= 500) return fallback;
-  const message = error.response?.data?.message;
-  if (typeof message === 'string' && message.trim()) return message;
-  return fallback;
 };
 
 export default Workouts;

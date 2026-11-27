@@ -5,8 +5,11 @@ import ExerciseForm from '../components/ExerciseForm';
 import type { Exercise, ExerciseFormState } from '../types/exercise';
 import ExerciseCard from '../components/ExerciseCard';
 import useAuth from '../context/useAuth';
+import { getApiErrorMessage, getApiFieldErrors } from '../utils/apiErrors';
+import { useToast } from '../components/toast/ToastProvider';
 
 const Exercises = () => {
+  const toast = useToast();
   const { user, loading: authLoading } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
@@ -21,6 +24,7 @@ const Exercises = () => {
   const [adding, setAdding] = useState(false);
   const [fetchError, setFetchError] = useState<string | null>(null);
   const [createError, setCreateError] = useState<string | null>(null);
+  const [createFieldErrors, setCreateFieldErrors] = useState<Record<string, string>>({});
 
   const [deletingIds, setDeletingIds] = useState<Set<string>>(() => new Set());
   const [deleteErrors, setDeleteErrors] = useState<Record<string, string>>({});
@@ -32,6 +36,7 @@ const Exercises = () => {
   });
   const [updatingId, setUpdatingId] = useState<string | null>(null);
   const [updateError, setUpdateError] = useState<string | null>(null);
+  const [updateFieldErrors, setUpdateFieldErrors] = useState<Record<string, string>>({});
 
   useEffect(() => {
     const fetchExercises = async () => {
@@ -40,7 +45,7 @@ const Exercises = () => {
         setExercises(data.data);
       } catch (error) {
         console.error(error);
-        setFetchError('Failed to load exercises. Please try again.');
+        setFetchError(getApiErrorMessage(error, 'Failed to load exercises. Please try again.'));
       } finally {
         setLoading(false);
       }
@@ -71,6 +76,8 @@ const Exercises = () => {
       ...prev,
       [name]: value,
     }));
+    setCreateFieldErrors((prev) => ({ ...prev, [name]: '' }));
+    setCreateError(null);
   };
 
   const createExercise = async () => {
@@ -84,15 +91,25 @@ const Exercises = () => {
 
     try {
       setCreateError(null);
+      setCreateFieldErrors({});
       setAdding(true);
       const { data } = await api.post('/exercises/', exerciseForm);
 
       const newExercise: Exercise = data.data;
       setExercises((prev) => [...prev, newExercise]);
       setExerciseForm({ name: '', description: '' });
+      toast.success('Exercise created successfully.');
     } catch (error) {
       console.error('Failed to create', error);
-      setCreateError('Failed to create exercise. Please try again.');
+      const apiErrors = getApiFieldErrors(error);
+      const mappedErrors = Object.fromEntries(apiErrors
+        .filter(({ field }) => field === 'name' || field === 'description')
+        .map(({ field, message }) => [field, message]));
+      setCreateFieldErrors(mappedErrors);
+      const formError = apiErrors.find(({ field }) => !field || !['name', 'description'].includes(field));
+      setCreateError(formError?.message ?? (Object.keys(mappedErrors).length
+        ? null
+        : getApiErrorMessage(error, 'Failed to create exercise. Please try again.')));
     } finally {
       setAdding(false);
     }
@@ -113,11 +130,12 @@ const Exercises = () => {
     try {
       await api.delete(`/exercises/${id}`);
       setExercises((prev) => prev.filter((exercise) => exercise.id !== id));
+      toast.success('Exercise deleted successfully.');
     } catch (error) {
       console.error('Failed to delete', error);
       setDeleteErrors((prev) => ({
         ...prev,
-        [id]: 'Failed to delete exercise. Please try again.',
+        [id]: getApiErrorMessage(error, 'Failed to delete exercise. Please try again.'),
       }));
     } finally {
       setDeletingIds((prev) => {
@@ -139,12 +157,14 @@ const Exercises = () => {
       description: exercise.description ?? '',
     });
     setUpdateError(null);
+    setUpdateFieldErrors({});
   };
 
   const cancelEditing = () => {
     setEditingId(null);
     setEditForm({ name: '', description: '' });
     setUpdateError(null);
+    setUpdateFieldErrors({});
   };
 
   const handleEditChange = (
@@ -156,6 +176,8 @@ const Exercises = () => {
       ...prev,
       [name]: value,
     }));
+    setUpdateFieldErrors((prev) => ({ ...prev, [name]: '' }));
+    setUpdateError(null);
   };
 
   const updateExercise = async (id: string) => {
@@ -169,6 +191,7 @@ const Exercises = () => {
 
     try {
       setUpdateError(null);
+      setUpdateFieldErrors({});
       setUpdatingId(id);
 
       const { data } = await api.patch(`/exercises/${id}`, editForm);
@@ -182,9 +205,18 @@ const Exercises = () => {
 
       setEditingId(null);
       setEditForm({ name: '', description: '' });
+      toast.success('Exercise updated successfully.');
     } catch (error) {
       console.error('Failed to update', error);
-      setUpdateError('Failed to update exercise. Please try again.');
+      const apiErrors = getApiFieldErrors(error);
+      const mappedErrors = Object.fromEntries(apiErrors
+        .filter(({ field }) => field === 'name' || field === 'description')
+        .map(({ field, message }) => [field, message]));
+      setUpdateFieldErrors(mappedErrors);
+      const formError = apiErrors.find(({ field }) => !field || !['name', 'description'].includes(field));
+      setUpdateError(formError?.message ?? (Object.keys(mappedErrors).length
+        ? null
+        : getApiErrorMessage(error, 'Failed to update exercise. Please try again.')));
     } finally {
       setUpdatingId(null);
     }
@@ -207,6 +239,7 @@ const Exercises = () => {
           onSubmit={createExercise}
           onChange={handleChange}
           error={createError}
+          fieldErrors={createFieldErrors}
           loading={adding || authLoading}
           loadingLabel={authLoading ? 'Checking session...' : 'Adding exercise...'}
         />
@@ -263,6 +296,7 @@ const Exercises = () => {
                   onEditSubmit={updateExercise}
                   updating={updatingId === exercise.id}
                   updateError={updateError}
+                  updateFieldErrors={updateFieldErrors}
                 />
               ))}
             </div>

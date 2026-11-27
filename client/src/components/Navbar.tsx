@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Link, NavLink } from "react-router-dom";
 import useAuth from "../context/useAuth";
+import { getApiErrorMessage } from "../utils/apiErrors";
 
 const Navbar = () => {
   const { user, loading, logout } = useAuth();
@@ -17,8 +18,8 @@ const Navbar = () => {
     try {
       await logout();
       closeMenu();
-    } catch {
-      setLogoutError("Unable to log out. Please try again.");
+    } catch (error) {
+      setLogoutError(getApiErrorMessage(error, "Unable to log out. Please try again."));
     } finally {
       setLoggingOut(false);
     }

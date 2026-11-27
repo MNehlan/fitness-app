@@ -33,7 +33,7 @@ const createExercise = async (req: Request, res: Response) => {
     const resultValidation = exerciseSchema.safeParse(req.body);
 
     if (!resultValidation.success) {
-        throw new AppError("Invalid exercise data", 400);
+        throw resultValidation.error;
     }
 
     const { name, description } = resultValidation.data;
@@ -57,7 +57,7 @@ const updateExercise = async (req: Request, res: Response) => {
     const paramResult = exerciseIdParamSchema.safeParse(req.params);
 
     if (!paramResult.success) {
-        throw new AppError("Invalid exercise id", 400);
+        throw paramResult.error;
     }
 
     const { id } = paramResult.data;
@@ -65,7 +65,7 @@ const updateExercise = async (req: Request, res: Response) => {
     const bodyResult = updateExerciseSchema.safeParse(req.body);
 
     if (!bodyResult.success) {
-        throw new AppError("Invalid exercise data", 400);
+        throw bodyResult.error;
     }
 
     const updateExerciseData = bodyResult.data;
@@ -111,7 +111,7 @@ const deleteExercise = async (req: Request, res: Response) => {
     const paramResult = exerciseIdParamSchema.safeParse(req.params);
 
     if (!paramResult.success) {
-        throw new AppError("Invalid exercise id", 400);
+        throw paramResult.error;
     }
 
     const { id } = paramResult.data;

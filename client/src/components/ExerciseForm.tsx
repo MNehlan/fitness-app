@@ -9,6 +9,7 @@ interface ExerciseFormProps {
     e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>,
   ) => void;
   error: string | null;
+  fieldErrors?: Record<string, string>;
   loading: boolean;
   submitLabel?: string;
   loadingLabel?: string;
@@ -21,6 +22,7 @@ const ExerciseForm = ({
   onSubmit,
   onChange,
   error,
+  fieldErrors = {},
   loading,
   submitLabel = 'Add exercise',
   loadingLabel = 'Adding exercise...',
@@ -60,9 +62,12 @@ const ExerciseForm = ({
             name="name"
             value={exerciseForm.name}
             onChange={onChange}
+            aria-invalid={Boolean(fieldErrors.name)}
+            aria-describedby={fieldErrors.name ? `${nameId}-error` : undefined}
             required
             className="w-full rounded-md border border-border bg-surface px-3 py-2.5 text-text outline-none focus-visible:border-primary focus-visible:ring-2 focus-visible:ring-primary/20"
           />
+          {fieldErrors.name && <p id={`${nameId}-error`} className="mt-1.5 text-sm text-error">{fieldErrors.name}</p>}
         </div>
 
         <div>
@@ -75,8 +80,11 @@ const ExerciseForm = ({
             rows={3}
             value={exerciseForm.description ?? ''}
             onChange={onChange}
+            aria-invalid={Boolean(fieldErrors.description)}
+            aria-describedby={fieldErrors.description ? `${descriptionId}-error` : undefined}
             className="w-full resize-y rounded-md border border-border bg-surface px-3 py-2.5 text-text outline-none focus-visible:border-primary focus-visible:ring-2 focus-visible:ring-primary/20"
           />
+          {fieldErrors.description && <p id={`${descriptionId}-error`} className="mt-1.5 text-sm text-error">{fieldErrors.description}</p>}
         </div>
 
         <button

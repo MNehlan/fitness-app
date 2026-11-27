@@ -30,7 +30,7 @@ const errorMiddleware = (
     if (error instanceof AppError) {
         return res.status(error.statusCode).json({
             success: false,
-            message: error.message,
+            message: error.statusCode >= 500 ? "Internal server error" : error.message,
         });
     }
 
@@ -38,7 +38,10 @@ const errorMiddleware = (
         return res.status(400).json({
             success: false,
             message: "Validation failed",
-            errors: error.issues.map((issue) => issue.message),
+            errors: error.issues.map((issue) => ({
+                field: issue.path.map(String).join("."),
+                message: issue.message,
+            })),
         });
     }
 

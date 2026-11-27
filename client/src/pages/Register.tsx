@@ -2,6 +2,7 @@ import React, { useState } from "react";
 import { Link, useNavigate, useLocation } from "react-router-dom";
 import type { RegisterCredentials } from "../types/auth";
 import useAuth from "../context/useAuth";
+import { getApiErrorMessage, getApiFieldErrors } from "../utils/apiErrors";
 
 const Register = () => {
   const { register } = useAuth();
@@ -15,6 +16,7 @@ const Register = () => {
   });
 
   const [error, setError] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [submitting, setSubmitting] = useState(false);
 
   async function handleRegister(e: React.SubmitEvent<HTMLFormElement>) {
@@ -22,14 +24,23 @@ const Register = () => {
 
     try {
       setError(null);
+      setFieldErrors({});
       setSubmitting(true);
 
       await register(registerData);
 
       const from = location.state?.from?.pathname || "/";
       navigate(from, { replace: true });
-    } catch {
-      setError("Unable to create your account. Please try again.");
+    } catch (requestError) {
+      const apiErrors = getApiFieldErrors(requestError);
+      const recognized = apiErrors.filter(({ field }) => ["name", "email", "password"].includes(field));
+      setFieldErrors(Object.fromEntries(recognized.map(({ field, message }) => [field, message])));
+      setError(
+        recognized.length === apiErrors.length && recognized.length > 0
+          ? null
+          : apiErrors.find(({ field }) => !field)?.message ??
+            getApiErrorMessage(requestError, "Unable to create your account. Please try again."),
+      );
     } finally {
       setSubmitting(false);
     }
@@ -71,14 +82,18 @@ const Register = () => {
               autoComplete="name"
               value={registerData.name}
               onChange={(e) =>
-                setRegisterData((prev) => ({
-                  ...prev,
-                  name: e.target.value,
-                }))
+                {
+                  setRegisterData((prev) => ({ ...prev, name: e.target.value }));
+                  setFieldErrors((prev) => ({ ...prev, name: "" }));
+                  setError(null);
+                }
               }
+              aria-invalid={Boolean(fieldErrors.name)}
+              aria-describedby={fieldErrors.name ? "register-name-error" : undefined}
               required
               className="w-full rounded-md border border-border bg-surface px-3 py-2.5 text-text outline-none transition focus-visible:border-primary focus-visible:ring-2 focus-visible:ring-primary/20"
             />
+            {fieldErrors.name && <p id="register-name-error" className="mt-1.5 text-sm text-error">{fieldErrors.name}</p>}
           </div>
 
           <div>
@@ -95,14 +110,18 @@ const Register = () => {
               autoComplete="email"
               value={registerData.email}
               onChange={(e) =>
-                setRegisterData((prev) => ({
-                  ...prev,
-                  email: e.target.value,
-                }))
+                {
+                  setRegisterData((prev) => ({ ...prev, email: e.target.value }));
+                  setFieldErrors((prev) => ({ ...prev, email: "" }));
+                  setError(null);
+                }
               }
+              aria-invalid={Boolean(fieldErrors.email)}
+              aria-describedby={fieldErrors.email ? "register-email-error" : undefined}
               required
               className="w-full rounded-md border border-border bg-surface px-3 py-2.5 text-text outline-none transition focus-visible:border-primary focus-visible:ring-2 focus-visible:ring-primary/20"
             />
+            {fieldErrors.email && <p id="register-email-error" className="mt-1.5 text-sm text-error">{fieldErrors.email}</p>}
           </div>
 
           <div>
@@ -119,16 +138,20 @@ const Register = () => {
               autoComplete="new-password"
               value={registerData.password}
               onChange={(e) =>
-                setRegisterData((prev) => ({
-                  ...prev,
-                  password: e.target.value,
-                }))
+                {
+                  setRegisterData((prev) => ({ ...prev, password: e.target.value }));
+                  setFieldErrors((prev) => ({ ...prev, password: "" }));
+                  setError(null);
+                }
               }
+              aria-invalid={Boolean(fieldErrors.password)}
+              aria-describedby={fieldErrors.password ? "register-password-hint register-password-error" : "register-password-hint"}
               required
               minLength={8}
               className="w-full rounded-md border border-border bg-surface px-3 py-2.5 text-text outline-none transition focus-visible:border-primary focus-visible:ring-2 focus-visible:ring-primary/20"
             />
-            <p className="mt-1.5 text-xs text-text-secondary">
+            {fieldErrors.password && <p id="register-password-error" className="mt-1.5 text-sm text-error">{fieldErrors.password}</p>}
+            <p id="register-password-hint" className="mt-1.5 text-xs text-text-secondary">
               Use at least 8 characters.
             </p>
           </div>

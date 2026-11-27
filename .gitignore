@@ -17,6 +17,7 @@ dist-ssr
 .env
 .env.*
 *.env
+!client/.env.example
 
 # Cline configuration files (keep local)
 .clinerules

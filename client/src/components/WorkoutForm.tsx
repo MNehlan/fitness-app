@@ -9,6 +9,7 @@ interface WorkoutFormProps {
     e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>,
   ) => void;
   error: string | null;
+  fieldErrors?: Record<string, string>;
   loading: boolean;
   submitLabel?: string;
   loadingLabel?: string;
@@ -21,6 +22,7 @@ const WorkoutForm = ({
   onSubmit,
   onChange,
   error,
+  fieldErrors = {},
   loading,
   submitLabel = 'Add workout',
   loadingLabel = 'Adding workout...',
@@ -60,9 +62,12 @@ const WorkoutForm = ({
             name="name"
             value={workoutForm.name}
             onChange={onChange}
+            aria-invalid={Boolean(fieldErrors.name)}
+            aria-describedby={fieldErrors.name ? `${nameId}-error` : undefined}
             required
             className="w-full rounded-md border border-border bg-surface px-3 py-2.5 text-text outline-none focus-visible:border-primary focus-visible:ring-2 focus-visible:ring-primary/20"
           />
+          {fieldErrors.name && <p id={`${nameId}-error`} className="mt-1.5 text-sm text-error">{fieldErrors.name}</p>}
         </div>
 
         <div>
@@ -74,12 +79,15 @@ const WorkoutForm = ({
             name="difficulty"
             value={workoutForm.difficulty}
             onChange={onChange}
+            aria-invalid={Boolean(fieldErrors.difficulty)}
+            aria-describedby={fieldErrors.difficulty ? `${difficultyId}-error` : undefined}
             className="w-full rounded-md border border-border bg-surface px-3 py-2.5 text-text outline-none focus-visible:border-primary focus-visible:ring-2 focus-visible:ring-primary/20"
           >
             <option value="easy">Easy</option>
             <option value="medium">Medium</option>
             <option value="hard">Hard</option>
           </select>
+          {fieldErrors.difficulty && <p id={`${difficultyId}-error`} className="mt-1.5 text-sm text-error">{fieldErrors.difficulty}</p>}
         </div>
 
         <button

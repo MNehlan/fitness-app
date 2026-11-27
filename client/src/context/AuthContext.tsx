@@ -1,18 +1,46 @@
 import { useState, useEffect } from "react";
+import { useLocation, useNavigate } from "react-router-dom";
 import axios from "axios";
 import type { ReactNode } from "react";
 import type { User, LoginCredentials, RegisterCredentials } from "../types/auth";
 import { AuthContext } from "./useAuth";
 import api from "../api/api";
+import { getApiErrorMessage } from "../utils/apiErrors";
 
 interface AuthProviderProps {
   children: ReactNode;
 }
 
 export const AuthProvider = ({ children }: AuthProviderProps) => {
+  const location = useLocation();
+  const navigate = useNavigate();
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const interceptorId = api.interceptors.response.use(
+      (response) => response,
+      (requestError: unknown) => {
+        if (axios.isAxiosError(requestError) && requestError.response?.status === 401) {
+          const method = requestError.config?.method?.toLowerCase();
+          const url = requestError.config?.url ?? "";
+          const isAuthFormRequest = /\/auth\/(login|register|logout)(\/|$)/.test(url);
+          const isWriteRequest = ["post", "put", "patch", "delete"].includes(method ?? "");
+
+          if (isWriteRequest && !isAuthFormRequest) {
+            setUser(null);
+            setError(null);
+            navigate("/login", { state: { from: location }, replace: true });
+          }
+        }
+
+        return Promise.reject(requestError);
+      },
+    );
+
+    return () => api.interceptors.response.eject(interceptorId);
+  }, [location, navigate]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -33,7 +61,7 @@ export const AuthProvider = ({ children }: AuthProviderProps) => {
           setUser(null);
           setError(null);
         } else {
-          setError("Unable to verify your session. Please try again");
+          setError(getApiErrorMessage(error, "Unable to verify your session. Please try again."));
           console.error("Failed to check authentication:", error);
         }
       } finally {

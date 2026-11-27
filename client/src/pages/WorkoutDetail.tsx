@@ -3,6 +3,7 @@ import { Link, useParams } from 'react-router-dom';
 import axios from 'axios';
 import api from '../api/api';
 import type { WorkoutDetailResponse } from '../types/workout';
+import { getApiErrorMessage } from '../utils/apiErrors';
 
 
 const WorkoutDetail = () => {
@@ -34,7 +35,7 @@ const WorkoutDetail = () => {
         if (axios.isAxiosError(error) && error.response?.status === 404) {
           setFetchError('Workout not found.');
         } else {
-          setFetchError('Failed to load workout details. Please check your connection and try again.');
+          setFetchError(getApiErrorMessage(error, 'Failed to load workout details. Please check your connection and try again.'));
         }
       } finally {
         if (active) setLoading(false);
