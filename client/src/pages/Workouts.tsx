@@ -39,35 +39,61 @@ const Workouts = () => {
   const [updateFieldErrors, setUpdateFieldErrors] = useState<Record<string, string>>({});
 
   useEffect(() => {
+    if (authLoading) {
+      return;
+    }
+
+    const controller = new AbortController();
+
     const fetchWorkouts = async () => {
+      setLoading(true);
+      setFetchError(null);
+
       try {
-        setLoading(true);
-        const { data } = await api.get('/workouts');
+        const { data } = await api.get('/workouts', {
+          signal: controller.signal,
+        });
+
         setWorkouts(data.data);
       } catch (error) {
+        if(controller.signal.aborted) return;
+
         console.error('Failed to load workouts', error);
         setFetchError(getApiErrorMessage(error, 'Failed to load workouts. Please try again.'));
       } finally {
-        setLoading(false);
+        if(!controller.signal.aborted){
+          setLoading(false);
+        }
       }
     };
 
     const fetchExercises = async () => {
+      setExercisesLoading(true);
+      setExerciseError(null);
+
       try {
-        setExercisesLoading(true);
-        const { data } = await api.get('/exercises');
+        const { data } = await api.get('/exercises', {
+          signal: controller.signal,
+        });
+
         setExercises(data.data);
       } catch (error) {
+        if(controller.signal.aborted) return;
+
         console.error('Failed to load exercises', error);
         setExerciseError(getApiErrorMessage(error, 'Failed to load exercises. You can still browse your workout library.'));
       } finally {
-        setExercisesLoading(false);
+        if(!controller.signal.aborted){
+          setExercisesLoading(false);
+        }
       }
     };
 
     fetchWorkouts();
     fetchExercises();
-  }, []);
+
+    return () => controller.abort();
+  }, [user, authLoading]);
 
   const requireAuthentication = () => {
     if (authLoading) {

@@ -11,6 +11,7 @@ type PlanSummary = {
 
 type ScheduledWorkoutSummary = {
     day_number: number;
+    plan_workout_id: string;
     workout_id: string;
     workout_name: string;
 };
@@ -18,6 +19,7 @@ type ScheduledWorkoutSummary = {
 type PlanDay = {
     day_number: number;
     workout: {
+        plan_workout_id: string;
         id: string;
         name: string;
     } | null;
@@ -157,6 +159,7 @@ const getPlanByIdService = async (
             `
             SELECT
                 pw.day_number,
+                pw.id AS plan_workout_id,
                 w.id AS workout_id,
                 w.name AS workout_name
             FROM plan_workouts pw
@@ -173,6 +176,7 @@ const getPlanByIdService = async (
             workoutsResult.rows.map((workout) => [
                 workout.day_number,
                 {
+                    plan_workout_id: workout.plan_workout_id,
                     id: workout.workout_id,
                     name: workout.workout_name,
                 },
@@ -543,11 +547,12 @@ const copyPlanService = async (
                     w.difficulty
                 FROM workouts w
                 WHERE w.id = ANY($2::uuid[])
+                  AND (w.user_id IS NULL OR w.user_id = $3)
                 RETURNING
                     id,
                     source_workout_id;
             `,
-            [userId, sourceWorkoutIds],
+            [userId, sourceWorkoutIds, userId],
         );
 
         const workoutIdMap = new Map<string, string>();
@@ -557,7 +562,7 @@ const copyPlanService = async (
         }
 
         if (workoutIdMap.size !== sourceWorkoutIds.length) {
-            throw new AppError("Failed to copy workouts", 500);
+            throw new AppError("One or more workouts were not found", 404);
         }
 
         // Convert the mapping to JSON for PostgreSQL bulk operations

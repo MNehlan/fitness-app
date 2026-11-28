@@ -107,6 +107,9 @@ const Navbar = () => {
               <NavLink to="/workouts" className={navLinkClass}>
                 Workouts
               </NavLink>
+              <NavLink to="/plans" className={navLinkClass}>
+                Plans
+              </NavLink>
             </nav>
             <div className="ml-3">{authControls}</div>
           </div>
@@ -125,6 +128,9 @@ const Navbar = () => {
               </NavLink>
               <NavLink to="/workouts" onClick={closeMenu} className={navLinkClass}>
                 Workouts
+              </NavLink>
+              <NavLink to="/plans" onClick={closeMenu} className={navLinkClass}>
+                Plans
               </NavLink>
             </nav>
             {authControls}

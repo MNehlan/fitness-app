@@ -1,0 +1,123 @@
+import { useEffect, useState } from 'react';
+import api from '../api/api';
+import useAuth from '../context/useAuth';
+import type { PlanSummary } from '../types/plan';
+import { getApiErrorMessage } from '../utils/apiErrors';
+
+const Plans = () => {
+  const { user, loading: authLoading } = useAuth();
+  const [plans, setPlans] = useState<PlanSummary[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [fetchError, setFetchError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (authLoading) return;
+
+    const controller = new AbortController();
+
+    const fetchPlans = async () => {
+      setLoading(true);
+      setFetchError(null);
+
+      try {
+        const { data } = await api.get('/plans', {
+          signal: controller.signal,
+        });
+
+        if (!controller.signal.aborted) {
+          setPlans(data.data);
+        }
+      } catch (error) {
+        if (controller.signal.aborted) return;
+
+        console.error('Failed to load plans', error);
+        setFetchError(getApiErrorMessage(error, 'Failed to load plans. Please try again.'));
+      } finally {
+        if (!controller.signal.aborted) {
+          setLoading(false);
+        }
+      }
+    };
+
+    fetchPlans();
+
+    return () => controller.abort();
+  }, [user?.id, authLoading]);
+
+  return (
+    <div className="mx-auto w-full max-w-5xl">
+      <header className="mb-8">
+        <h1 className="text-3xl font-semibold tracking-tight text-text sm:text-4xl">
+          Plans
+        </h1>
+        <p className="mt-3 max-w-2xl text-base leading-7 text-text-secondary">
+          Discover structured plans to guide your training.
+        </p>
+      </header>
+
+      <section aria-labelledby="plan-library-heading">
+        <header className="mb-4">
+          <h2 id="plan-library-heading" className="text-xl font-semibold text-text">
+            Plan library
+          </h2>
+          <p className="mt-1 text-sm text-text-secondary">
+            Browse plans and see their duration and scheduled workouts.
+          </p>
+        </header>
+
+        {fetchError && (
+          <p role="alert" className="rounded-md bg-error/15 px-4 py-3 text-sm text-error">
+            {fetchError}
+          </p>
+        )}
+
+        {loading && (
+          <p role="status" aria-live="polite" className="py-4 text-sm text-text-secondary">
+            Loading plans...
+          </p>
+        )}
+
+        {!loading && !fetchError && plans.length === 0 && (
+          <div className="rounded-lg border border-border bg-surface px-5 py-8 text-center sm:px-8">
+            <h3 className="text-base font-semibold text-text">No plans available</h3>
+            <p className="mt-2 text-sm leading-6 text-text-secondary">
+              There are no plans to show right now.
+            </p>
+          </div>
+        )}
+
+        {!loading && !fetchError && plans.length > 0 && (
+          <div className="grid gap-4 md:grid-cols-2">
+            {plans.map((plan) => (
+              <article
+                key={plan.id}
+                className="rounded-lg border border-border bg-surface p-5 sm:p-6"
+              >
+                <h3 className="text-lg font-semibold text-text">{plan.name}</h3>
+                {plan.description && (
+                  <p className="mt-2 text-sm leading-6 text-text-secondary">
+                    {plan.description}
+                  </p>
+                )}
+                <dl className="mt-4 flex flex-wrap gap-x-6 gap-y-2 text-sm">
+                  <div>
+                    <dt className="inline text-text-secondary">Duration: </dt>
+                    <dd className="inline font-medium text-text">
+                      {plan.duration_days} {plan.duration_days === 1 ? 'day' : 'days'}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="inline text-text-secondary">Scheduled workouts: </dt>
+                    <dd className="inline font-medium text-text">{plan.scheduled_workouts}</dd>
+                  </div>
+                </dl>
+              </article>
+            ))}
+          </div>
+        )}
+      </section>
+    </div>
+  );
+};
+
+export default Plans;

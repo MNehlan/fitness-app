@@ -7,6 +7,7 @@ import Login from "./pages/Login";
 import Register from "./pages/Register";
 import Home from "./pages/Home";
 import WorkoutDetail from "./pages/WorkoutDetail";
+import Plans from "./pages/Plans";
 
 
 const App = () => {
@@ -19,6 +20,7 @@ const App = () => {
           <Route path="/dashboard" element={<Dashboard />} />
           <Route path="/exercises" element={<Exercises />} />
           <Route path="/workouts" element={<Workouts />} />
+          <Route path="/plans" element={<Plans />} />
           <Route path="/workouts/:id" element={<WorkoutDetail />} />
 
           <Route path="/login" element={<Login />} />
