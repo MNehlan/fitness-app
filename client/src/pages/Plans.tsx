@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import api from '../api/api';
 import useAuth from '../context/useAuth';
 import type { PlanSummary } from '../types/plan';
@@ -89,29 +90,35 @@ const Plans = () => {
         {!loading && !fetchError && plans.length > 0 && (
           <div className="grid gap-4 md:grid-cols-2">
             {plans.map((plan) => (
-              <article
+              <Link
                 key={plan.id}
-                className="rounded-lg border border-border bg-surface p-5 sm:p-6"
+                to={`/plans/${plan.id}`}
+                className="block rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
               >
-                <h3 className="text-lg font-semibold text-text">{plan.name}</h3>
-                {plan.description && (
-                  <p className="mt-2 text-sm leading-6 text-text-secondary">
-                    {plan.description}
-                  </p>
-                )}
-                <dl className="mt-4 flex flex-wrap gap-x-6 gap-y-2 text-sm">
-                  <div>
-                    <dt className="inline text-text-secondary">Duration: </dt>
-                    <dd className="inline font-medium text-text">
-                      {plan.duration_days} {plan.duration_days === 1 ? 'day' : 'days'}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt className="inline text-text-secondary">Scheduled workouts: </dt>
-                    <dd className="inline font-medium text-text">{plan.scheduled_workouts}</dd>
-                  </div>
-                </dl>
-              </article>
+                <article className="h-full rounded-lg border border-border bg-surface p-5 transition hover:border-primary sm:p-6">
+                  <h3 className="text-lg font-semibold text-text">{plan.name}</h3>
+                  {plan.description && (
+                    <p className="mt-2 text-sm leading-6 text-text-secondary">
+                      {plan.description}
+                    </p>
+                  )}
+                  <dl className="mt-4 flex flex-wrap gap-x-6 gap-y-2 text-sm">
+                    <div>
+                      <dt className="inline text-text-secondary">Duration: </dt>
+                      <dd className="inline font-medium text-text">
+                        {plan.duration_days} {plan.duration_days === 1 ? 'day' : 'days'}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="inline text-text-secondary">Scheduled workouts: </dt>
+                      <dd className="inline font-medium text-text">{plan.scheduled_workouts}</dd>
+                    </div>
+                  </dl>
+                  <span className="mt-5 inline-block text-sm font-medium text-primary">
+                    View plan →
+                  </span>
+                </article>
+              </Link>
             ))}
           </div>
         )}

@@ -3,6 +3,7 @@ import sendResponse from "../utils/sendResponse.js";
 import {
     createPlanService,
     getPlanByIdService,
+    getPlanDayService,
     getPlansService,
     updatePlanService,
     deletePlanService,
@@ -14,6 +15,7 @@ import {
 import {
     createPlanSchema,
     planIdParamSchema,
+    planDayParamsSchema,
     updatePlanSchema,
     scheduleWorkoutsSchema,
     scheduledWorkoutParamsSchema,
@@ -43,6 +45,18 @@ const getPlanById = async (req: Request, res: Response) => {
         statusCode: 200,
         message: "Plan fetched successfully",
         data: plan,
+    });
+};
+
+const getPlanDay = async (req: Request, res: Response) => {
+    const { id, dayNumber } = planDayParamsSchema.parse(req.params);
+    const userId = req.user?.id ?? null;
+    const planDay = await getPlanDayService(id, dayNumber, userId);
+
+    return sendResponse(res, {
+        statusCode: 200,
+        message: "Plan day fetched successfully",
+        data: planDay,
     });
 };
 
@@ -166,6 +180,7 @@ const removeScheduledWorkout = async (req: Request, res: Response) => {
 export {
     getPlans,
     getPlanById,
+    getPlanDay,
     createPlan,
     updatePlan,
     deletePlan,

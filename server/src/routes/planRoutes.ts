@@ -2,6 +2,7 @@ import express from "express";
 import optionalAuthMiddleware from "../middleware/optionalAuthMiddleware.js";
 import {
     getPlanById,
+    getPlanDay,
     getPlans,
     createPlan,
     updatePlan,
@@ -17,6 +18,7 @@ const router = express.Router();
 
 router.get("/", optionalAuthMiddleware, getPlans);
 router.get("/:id", optionalAuthMiddleware, getPlanById);
+router.get("/:id/days/:dayNumber", optionalAuthMiddleware, getPlanDay);
 
 router.use(authMiddleware);
 

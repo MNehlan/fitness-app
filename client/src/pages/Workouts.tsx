@@ -7,7 +7,7 @@ import type { Workout, WorkoutFormState, WorkoutExerciseInput, Difficulty } from
 import type { Exercise } from '../types/exercise';
 import useAuth from '../context/useAuth';
 import { getApiErrorMessage, getApiFieldErrors } from '../utils/apiErrors';
-import { useToast } from '../components/toast/ToastProvider';
+import { useToast } from '../components/toast/useToast';
 
 const Workouts = () => {
   const toast = useToast();

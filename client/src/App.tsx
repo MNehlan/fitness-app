@@ -8,6 +8,8 @@ import Register from "./pages/Register";
 import Home from "./pages/Home";
 import WorkoutDetail from "./pages/WorkoutDetail";
 import Plans from "./pages/Plans";
+import PlanDetail from "./pages/PlanDetail";
+import PlanDayDetail from "./pages/PlanDayDetail";
 
 
 const App = () => {
@@ -21,6 +23,8 @@ const App = () => {
           <Route path="/exercises" element={<Exercises />} />
           <Route path="/workouts" element={<Workouts />} />
           <Route path="/plans" element={<Plans />} />
+          <Route path="/plans/:id/days/:dayNumber" element={<PlanDayDetail />} />
+          <Route path="/plans/:id" element={<PlanDetail />} />
           <Route path="/workouts/:id" element={<WorkoutDetail />} />
 
           <Route path="/login" element={<Login />} />

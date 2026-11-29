@@ -9,36 +9,37 @@ import { getApiErrorMessage } from '../utils/apiErrors';
 const WorkoutDetail = () => {
   const { id } = useParams<{ id: string }>();
     
-  const [workout, setWorkout] = useState<WorkoutDetailResponse | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [fetchError, setFetchError] = useState<string | null>(null);
+  const [workoutResult, setWorkoutResult] = useState<{
+    id: string;
+    workout: WorkoutDetailResponse;
+  } | null>(null);
+  const [fetchErrorResult, setFetchErrorResult] = useState<{ id: string; message: string } | null>(null);
+  const workout = id && workoutResult?.id === id ? workoutResult.workout : null;
+  const fetchError = id && fetchErrorResult?.id === id
+    ? fetchErrorResult.message
+    : !id ? 'Workout ID is missing.' : null;
+  const loading = Boolean(id) && !workout && !fetchError;
 
   useEffect(() => {
     let active = true;
     const controller = new AbortController();
-    setWorkout(null);
-    setFetchError(null);
-    if (!id) {
-      setFetchError('Workout ID is missing.');
-      setLoading(false);
-      return () => { active = false; controller.abort(); };
-    }
+    if (!id) return () => { active = false; controller.abort(); };
 
     const fetchWorkoutDetail = async () => {
       try {
-        setLoading(true);
-        const { data } = await api.get(`/workouts/${id}`, { signal: controller.signal });
-        if (active) setWorkout(data.data);
+        const { data } = await api.get<{ data: WorkoutDetailResponse }>(`/workouts/${id}`, { signal: controller.signal });
+        if (active) setWorkoutResult({ id, workout: data.data });
       } catch (error) {
-        if (!active || axios.isCancel(error)) return;
+        if (!active || controller.signal.aborted || axios.isCancel(error)) return;
         console.error('Failed to fetch workout details', error);
         if (axios.isAxiosError(error) && error.response?.status === 404) {
-          setFetchError('Workout not found.');
+          setFetchErrorResult({ id, message: 'Workout not found.' });
         } else {
-          setFetchError(getApiErrorMessage(error, 'Failed to load workout details. Please check your connection and try again.'));
+          setFetchErrorResult({
+            id,
+            message: getApiErrorMessage(error, 'Failed to load workout details. Please check your connection and try again.'),
+          });
         }
-      } finally {
-        if (active) setLoading(false);
       }
     };
 

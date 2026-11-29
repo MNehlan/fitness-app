@@ -1,5 +1,9 @@
 import pool from "../db.js";
 import AppError from "../utils/AppError.js";
+import type {
+    WorkoutDetailResponse,
+    WorkoutSetResponse,
+} from "../types/workout.js";
 
 type PlanSummary = {
     id: string;
@@ -31,6 +35,37 @@ type PlanDetails = {
     description: string | null;
     duration_days: number;
     days: PlanDay[];
+};
+
+type PlanDayDetail = {
+    plan: { id: string; name: string; duration_days: number };
+    day_number: number;
+    is_rest_day: boolean;
+    plan_workout_id: string | null;
+    workout: WorkoutDetailResponse | null;
+};
+
+type PlanDayDetailRow = {
+    plan_id: string;
+    plan_name: string;
+    duration_days: number;
+    plan_workout_id: string | null;
+    workout_id: string | null;
+    workout_name: string | null;
+    difficulty: "easy" | "medium" | "hard" | null;
+    created_at: Date | null;
+    updated_at: Date | null;
+    total_exercises: number;
+    visible_exercises: number;
+    workout_exercise_id: string | null;
+    exercise_id: string | null;
+    exercise_name: string | null;
+    exercise_description: string | null;
+    position: number | null;
+    set_id: string | null;
+    set_number: number | null;
+    reps: number | null;
+    weight: string | null;
 };
 
 type CreatePlanData = {
@@ -209,6 +244,160 @@ const getPlanByIdService = async (
     } finally {
         client.release();
     }
+};
+
+const getPlanDayService = async (
+    planId: string,
+    dayNumber: number,
+    userId: string | null,
+): Promise<PlanDayDetail> => {
+    const result = await pool.query<PlanDayDetailRow>(
+        `
+            SELECT
+                p.id AS plan_id,
+                p.name AS plan_name,
+                p.duration_days,
+                pw.id AS plan_workout_id,
+                w.id AS workout_id,
+                w.name AS workout_name,
+                w.difficulty,
+                w.created_at,
+                w.updated_at,
+                (
+                    SELECT COUNT(*)::INTEGER
+                    FROM workout_exercises count_we
+                    WHERE count_we.workout_id = w.id
+                ) AS total_exercises,
+                (
+                    SELECT COUNT(*)::INTEGER
+                    FROM workout_exercises visible_we
+                    JOIN exercises visible_e
+                        ON visible_e.id = visible_we.exercise_id
+                    WHERE visible_we.workout_id = w.id
+                        AND (visible_e.user_id IS NULL OR visible_e.user_id = $3)
+                ) AS visible_exercises,
+                we.id AS workout_exercise_id,
+                e.id AS exercise_id,
+                e.name AS exercise_name,
+                e.description AS exercise_description,
+                we.position,
+                ws.id AS set_id,
+                ws.set_number,
+                ws.reps,
+                ws.weight
+            FROM plans p
+            LEFT JOIN plan_workouts pw
+                ON pw.plan_id = p.id
+                AND pw.day_number = $2
+            LEFT JOIN workouts w
+                ON w.id = pw.workout_id
+                AND (w.user_id IS NULL OR w.user_id = $3)
+            LEFT JOIN workout_exercises we
+                ON we.workout_id = w.id
+            LEFT JOIN exercises e
+                ON e.id = we.exercise_id
+                AND (e.user_id IS NULL OR e.user_id = $3)
+            LEFT JOIN workout_sets ws
+                ON ws.workout_exercise_id = we.id
+            WHERE p.id = $1
+                AND (p.user_id IS NULL OR p.user_id = $3)
+            ORDER BY we.position, ws.set_number;
+        `,
+        [planId, dayNumber, userId],
+    );
+
+    const firstRow = result.rows[0];
+    if (!firstRow) {
+        throw new AppError("Plan not found", 404);
+    }
+    if (dayNumber > firstRow.duration_days) {
+        throw new AppError("Plan day not found", 404);
+    }
+
+    const plan = {
+        id: firstRow.plan_id,
+        name: firstRow.plan_name,
+        duration_days: firstRow.duration_days,
+    };
+
+    if (!firstRow.plan_workout_id) {
+        return {
+            plan,
+            day_number: dayNumber,
+            is_rest_day: true,
+            plan_workout_id: null,
+            workout: null,
+        };
+    }
+
+    // The schedule row exists, so a missing visible workout is not a rest day.
+    if (
+        !firstRow.workout_id ||
+        !firstRow.workout_name ||
+        !firstRow.difficulty ||
+        !firstRow.created_at ||
+        !firstRow.updated_at
+    ) {
+        throw new AppError("Plan day not found", 404);
+    }
+    if (firstRow.total_exercises !== firstRow.visible_exercises) {
+        throw new AppError("Plan day not found", 404);
+    }
+
+    const workout: WorkoutDetailResponse = {
+        id: firstRow.workout_id,
+        name: firstRow.workout_name,
+        difficulty: firstRow.difficulty,
+        created_at: firstRow.created_at,
+        updated_at: firstRow.updated_at,
+        exercises: [],
+    };
+    const exerciseMap = new Map<
+        string,
+        WorkoutDetailResponse["exercises"][number]
+    >();
+
+    for (const row of result.rows) {
+        if (!row.workout_exercise_id) continue;
+        if (!row.exercise_id || !row.exercise_name || row.position === null) {
+            throw new Error("Invalid visible workout exercise data");
+        }
+
+        let exercise = exerciseMap.get(row.workout_exercise_id);
+        if (!exercise) {
+            exercise = {
+                workoutExerciseId: row.workout_exercise_id,
+                id: row.exercise_id,
+                name: row.exercise_name,
+                description: row.exercise_description,
+                position: row.position,
+                sets: [],
+            };
+            exerciseMap.set(row.workout_exercise_id, exercise);
+            workout.exercises.push(exercise);
+        }
+
+        if (row.set_id) {
+            if (row.set_number === null || row.reps === null) {
+                throw new Error("Invalid workout set data");
+            }
+            const set: WorkoutSetResponse = {
+                id: row.set_id,
+                set_number: row.set_number,
+                reps: row.reps,
+                weight: row.weight,
+            };
+            exercise.sets.push(set);
+        }
+    }
+
+    return {
+        plan,
+        day_number: dayNumber,
+        is_rest_day: false,
+        plan_workout_id: firstRow.plan_workout_id,
+        workout,
+    };
 };
 
 const createPlanService = async (
@@ -941,6 +1130,7 @@ const removeScheduledWorkoutService = async (
 export {
     getPlansService,
     getPlanByIdService,
+    getPlanDayService,
     createPlanService,
     updatePlanService,
     deletePlanService,
