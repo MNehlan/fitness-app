@@ -13,11 +13,13 @@ const getExercises = async (req: Request, res: Response) => {
     const userId = req.user?.id;
 
     const query = userId
-        ? `SELECT id, name, description, created_at, updated_at
+        ? `SELECT id, name, description, created_at, updated_at,
+              CASE WHEN user_id = $1 THEN TRUE ELSE FALSE END AS is_owner
        FROM exercises
        WHERE user_id IS NULL OR user_id = $1
        ORDER BY created_at ASC`
-        : `SELECT id, name, description, created_at, updated_at
+        : `SELECT id, name, description, created_at, updated_at,
+              FALSE AS is_owner
        FROM exercises
        WHERE user_id IS NULL
        ORDER BY created_at ASC`;

@@ -16,6 +16,7 @@ import type {
     CreatedWorkout,
     WorkoutDetailResponse,
     WorkoutDetailRow,
+    WorkoutSummary,
 } from "../types/workout.js";
 import {
     syncWorkoutExerciseSets,
@@ -162,17 +163,19 @@ const getAllWorkouts = async (req: Request, res: Response) => {
     const userId = req.user?.id;
 
     const query = userId
-        ? `SELECT id, name, difficulty, created_at, updated_at
+        ? `SELECT id, name, difficulty, created_at, updated_at,
+              CASE WHEN user_id = $1 THEN TRUE ELSE FALSE END AS is_owner
        FROM workouts
        WHERE user_id IS NULL OR user_id = $1
        ORDER BY created_at DESC`
-        : `SELECT id, name, difficulty, created_at, updated_at
+        : `SELECT id, name, difficulty, created_at, updated_at,
+              FALSE AS is_owner
        FROM workouts
        WHERE user_id IS NULL
        ORDER BY created_at DESC`;
 
     const result = userId
-        ? await pool.query(query, [userId])
+        ? await pool.query<WorkoutSummary>(query, [userId])
         : await pool.query(query);
 
     return sendResponse(res, {
@@ -200,6 +203,7 @@ const getWorkoutById = async (req: Request, res: Response) => {
             w.difficulty,
             w.created_at,
             w.updated_at,
+            CASE WHEN w.user_id = $2 THEN TRUE ELSE FALSE END AS is_owner,
 
             we.id AS workout_exercise_id,
             we.exercise_id,
@@ -238,6 +242,7 @@ const getWorkoutById = async (req: Request, res: Response) => {
             w.difficulty,
             w.created_at,
             w.updated_at,
+            FALSE AS is_owner,
 
             we.id AS workout_exercise_id,
             we.exercise_id,
@@ -283,6 +288,7 @@ const getWorkoutById = async (req: Request, res: Response) => {
                 difficulty: row.difficulty,
                 created_at: row.created_at,
                 updated_at: row.updated_at,
+                is_owner: row.is_owner,
                 exercises: [],
             });
         }

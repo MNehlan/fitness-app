@@ -6,6 +6,7 @@ export type Workout = {
   difficulty: Difficulty;
   created_at: string;
   updated_at: string;
+  is_owner: boolean;
 };
 
 export interface CreateWorkout {
@@ -56,5 +57,8 @@ export interface WorkoutDetailResponse {
   difficulty: Difficulty;
   created_at: string;
   updated_at: string;
+  is_owner: boolean;
   exercises: WorkoutExerciseResponse[];
 }
+
+export type WorkoutDayResponse = Omit<WorkoutDetailResponse, 'is_owner'>;

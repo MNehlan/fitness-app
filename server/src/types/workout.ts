@@ -6,12 +6,22 @@ interface CreatedWorkout {
     updated_at: Date;
 }
 
+interface WorkoutSummary {
+    id: string;
+    name: string;
+    difficulty: "easy" | "medium" | "hard";
+    created_at: Date;
+    updated_at: Date;
+    is_owner: boolean;
+}
+
 interface WorkoutDetailRow {
     workout_id: string;
     workout_name: string;
     difficulty: "easy" | "medium" | "hard";
     created_at: Date;
     updated_at: Date;
+    is_owner: boolean;
 
     workout_exercise_id: string | null;
     exercise_id: string | null;
@@ -48,8 +58,11 @@ interface WorkoutDetailResponse {
     difficulty: "easy" | "medium" | "hard";
     created_at: Date;
     updated_at: Date;
+    is_owner: boolean;
     exercises: WorkoutExerciseResponse[];
 }
+
+type WorkoutDayResponse = Omit<WorkoutDetailResponse, "is_owner">;
 
 interface WorkoutSetInput {
     id?: string;
@@ -59,9 +72,11 @@ interface WorkoutSetInput {
 
 export type {
     CreatedWorkout,
+    WorkoutSummary,
     WorkoutDetailRow,
     WorkoutSetResponse,
     WorkoutExerciseResponse,
     WorkoutDetailResponse,
+    WorkoutDayResponse,
     WorkoutSetInput
 };

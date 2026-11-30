@@ -77,24 +77,26 @@ const ExerciseCard = ({
         </p>
       )}
 
-      <div className="mt-5 flex flex-wrap gap-2">
-        <button
-          type="button"
-          onClick={() => onStartEdit(exercise)}
-          disabled={actionsDisabled}
-          className="min-h-10 rounded-md border border-border px-3 py-2 text-sm font-medium text-text transition hover:bg-background focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-60"
-        >
-          Edit
-        </button>
-        <button
-          type="button"
-          onClick={() => onDelete(exercise.id)}
-          disabled={isDeleting || actionsDisabled}
-          className="min-h-10 rounded-md border border-error px-3 py-2 text-sm font-medium text-error transition hover:bg-error/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-error disabled:cursor-not-allowed disabled:opacity-60"
-        >
-          {isDeleting ? 'Deleting...' : 'Delete'}
-        </button>
-      </div>
+      {exercise.is_owner === true && (
+        <div className="mt-5 flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={() => onStartEdit(exercise)}
+            disabled={actionsDisabled}
+            className="min-h-10 rounded-md border border-border px-3 py-2 text-sm font-medium text-text transition hover:bg-background focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-60"
+          >
+            Edit
+          </button>
+          <button
+            type="button"
+            onClick={() => onDelete(exercise.id)}
+            disabled={isDeleting || actionsDisabled}
+            className="min-h-10 rounded-md border border-error px-3 py-2 text-sm font-medium text-error transition hover:bg-error/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-error disabled:cursor-not-allowed disabled:opacity-60"
+          >
+            {isDeleting ? 'Deleting...' : 'Delete'}
+          </button>
+        </div>
+      )}
     </article>
   );
 };
