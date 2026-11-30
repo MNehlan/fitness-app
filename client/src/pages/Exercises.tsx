@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { useLocation, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import api from '../api/api';
 import ExerciseForm from '../components/ExerciseForm';
 import type { Exercise, ExerciseFormState } from '../types/exercise';
@@ -252,15 +252,35 @@ const Exercises = () => {
       </header>
 
       <div className="space-y-8">
-        <ExerciseForm
-          exerciseForm={exerciseForm}
-          onSubmit={createExercise}
-          onChange={handleChange}
-          error={createError}
-          fieldErrors={createFieldErrors}
-          loading={adding || authLoading}
-          loadingLabel={authLoading ? 'Checking session...' : 'Adding exercise...'}
-        />
+        {authLoading ? (
+          <p role="status" aria-live="polite" className="text-sm text-text-secondary">
+            Checking session...
+          </p>
+        ) : user ? (
+          <ExerciseForm
+            exerciseForm={exerciseForm}
+            onSubmit={createExercise}
+            onChange={handleChange}
+            error={createError}
+            fieldErrors={createFieldErrors}
+            loading={adding}
+            loadingLabel="Adding exercise..."
+          />
+        ) : (
+          <section className="rounded-lg border border-border bg-surface p-5 sm:p-6">
+            <h2 className="text-lg font-semibold text-text">Add an exercise</h2>
+            <p className="mt-1 text-sm leading-6 text-text-secondary">
+              Log in to create and manage your own exercises.
+            </p>
+            <Link
+              to="/login"
+              state={{ from: location }}
+              className="mt-4 inline-flex rounded-md bg-primary px-4 py-2.5 text-sm font-medium text-white transition hover:bg-primary-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+            >
+              Log in to create an exercise
+            </Link>
+          </section>
+        )}
 
         <section aria-labelledby="exercise-library-heading">
           <header className="mb-4">

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { useLocation, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import api from '../api/api';
 import WorkoutBuilder from '../components/WorkoutBuilder';
 import WorkoutCard from '../components/WorkoutCard';
@@ -263,30 +263,50 @@ const Workouts = () => {
       </header>
 
       <div className="space-y-8">
-        <WorkoutBuilder
-          availableExercises={exercises}
-          exerciseLoading={exercisesLoading}
-          exerciseError={exerciseError}
-          onSubmit={createWorkout}
-          error={createError}
-          fieldErrors={createFieldErrors}
-          onClearFieldError={(field) => {
-            setCreateFieldErrors((prev) => {
-              const next = { ...prev };
-              delete next[field];
-              return next;
-            });
-            setCreateError(null);
-          }}
-          onClearIndexedFieldErrors={() => {
-            setCreateFieldErrors((prev) => Object.fromEntries(
-              Object.entries(prev).filter(([field]) => !/^exercises\.\d+\.sets\.\d+\.(reps|weight)$/.test(field)),
-            ));
-            setCreateError(null);
-          }}
-          loading={adding || authLoading}
-          loadingLabel={authLoading ? 'Checking session...' : 'Creating workout...'}
-        />
+        {authLoading ? (
+          <p role="status" aria-live="polite" className="text-sm text-text-secondary">
+            Checking session...
+          </p>
+        ) : user ? (
+          <WorkoutBuilder
+            availableExercises={exercises}
+            exerciseLoading={exercisesLoading}
+            exerciseError={exerciseError}
+            onSubmit={createWorkout}
+            error={createError}
+            fieldErrors={createFieldErrors}
+            onClearFieldError={(field) => {
+              setCreateFieldErrors((prev) => {
+                const next = { ...prev };
+                delete next[field];
+                return next;
+              });
+              setCreateError(null);
+            }}
+            onClearIndexedFieldErrors={() => {
+              setCreateFieldErrors((prev) => Object.fromEntries(
+                Object.entries(prev).filter(([field]) => !/^exercises\.\d+\.sets\.\d+\.(reps|weight)$/.test(field)),
+              ));
+              setCreateError(null);
+            }}
+            loading={adding}
+            loadingLabel="Creating workout..."
+          />
+        ) : (
+          <section className="rounded-lg border border-border bg-surface p-5 sm:p-6">
+            <h2 className="text-lg font-semibold text-text">Create a workout</h2>
+            <p className="mt-1 text-sm leading-6 text-text-secondary">
+              Log in to create and manage your own workouts.
+            </p>
+            <Link
+              to="/login"
+              state={{ from: location }}
+              className="mt-4 inline-flex rounded-md bg-primary px-4 py-2.5 text-sm font-medium text-white transition hover:bg-primary-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+            >
+              Log in to create a workout
+            </Link>
+          </section>
+        )}
 
         <section aria-labelledby="workout-library-heading">
           <header className="mb-4">

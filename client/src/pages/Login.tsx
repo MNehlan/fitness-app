@@ -29,8 +29,10 @@ const Login = () => {
 
       await login(loginData);
 
-      const from = location.state?.from?.pathname || "/";
-      navigate(from, { replace: true });
+      const from = location.state?.from;
+      navigate(from
+        ? { pathname: from.pathname, search: from.search, hash: from.hash }
+        : "/", { replace: true });
     } catch (requestError) {
       const apiErrors = getApiFieldErrors(requestError);
       const recognized = apiErrors.filter(({ field }) => field === "email" || field === "password");
