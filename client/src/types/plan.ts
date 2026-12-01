@@ -1,4 +1,30 @@
-import type { WorkoutDetailResponse } from './workout';
+import type { WorkoutDayResponse } from './workout';
+
+export interface CreatePlanRequest {
+  name: string;
+  description?: string;
+  duration_days: number;
+}
+
+export interface CreatedPlan {
+  id: string;
+  name: string;
+  description: string | null;
+  duration_days: number;
+}
+
+export interface UpdatePlanRequest {
+  name: string;
+  description: string;
+  duration_days: number;
+}
+
+export interface UpdatedPlan {
+  id: string;
+  name: string;
+  description: string | null;
+  duration_days: number;
+}
 
 export interface PlanSummary {
   id: string;
@@ -6,6 +32,7 @@ export interface PlanSummary {
   description: string | null;
   duration_days: number;
   scheduled_workouts: number;
+  is_owner: boolean;
 }
 
 export interface PlanDaySummary {
@@ -22,6 +49,7 @@ export interface PlanDetail {
   name: string;
   description: string | null;
   duration_days: number;
+  is_owner: boolean;
   days: PlanDaySummary[];
 }
 
@@ -34,5 +62,5 @@ export interface PlanDayDetail {
   day_number: number;
   is_rest_day: boolean;
   plan_workout_id: string | null;
-  workout: WorkoutDetailResponse | null;
+  workout: WorkoutDayResponse | null;
 }

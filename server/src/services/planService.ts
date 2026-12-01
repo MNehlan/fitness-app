@@ -1,7 +1,7 @@
 import pool from "../db.js";
 import AppError from "../utils/AppError.js";
 import type {
-    WorkoutDetailResponse,
+    WorkoutDayResponse,
     WorkoutSetResponse,
 } from "../types/workout.js";
 
@@ -11,6 +11,7 @@ type PlanSummary = {
     description: string | null;
     duration_days: number;
     scheduled_workouts: number;
+    is_owner: boolean;
 };
 
 type ScheduledWorkoutSummary = {
@@ -34,6 +35,7 @@ type PlanDetails = {
     name: string;
     description: string | null;
     duration_days: number;
+    is_owner: boolean;
     days: PlanDay[];
 };
 
@@ -42,7 +44,7 @@ type PlanDayDetail = {
     day_number: number;
     is_rest_day: boolean;
     plan_workout_id: string | null;
-    workout: WorkoutDetailResponse | null;
+    workout: WorkoutDayResponse | null;
 };
 
 type PlanDayDetailRow = {
@@ -144,6 +146,7 @@ const getPlansService = async (
             p.name,
             p.description,
             p.duration_days,
+            CASE WHEN p.user_id = $1 THEN TRUE ELSE FALSE END AS is_owner,
             COUNT(pw.id)::INTEGER AS scheduled_workouts
         FROM plans p
         LEFT JOIN plan_workouts pw
@@ -175,7 +178,8 @@ const getPlanByIdService = async (
                 id,
                 name,
                 description,
-                duration_days
+                duration_days,
+                CASE WHEN user_id = $2 THEN TRUE ELSE FALSE END AS is_owner
             FROM plans
             WHERE id = $1
                 AND (user_id IS NULL OR user_id = $2);
@@ -344,7 +348,7 @@ const getPlanDayService = async (
         throw new AppError("Plan day not found", 404);
     }
 
-    const workout: WorkoutDetailResponse = {
+    const workout: WorkoutDayResponse = {
         id: firstRow.workout_id,
         name: firstRow.workout_name,
         difficulty: firstRow.difficulty,
@@ -354,7 +358,7 @@ const getPlanDayService = async (
     };
     const exerciseMap = new Map<
         string,
-        WorkoutDetailResponse["exercises"][number]
+        WorkoutDayResponse["exercises"][number]
     >();
 
     for (const row of result.rows) {

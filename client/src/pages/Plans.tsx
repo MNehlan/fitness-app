@@ -1,15 +1,55 @@
-import { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { useEffect, useRef, useState } from 'react';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import api from '../api/api';
 import useAuth from '../context/useAuth';
-import type { PlanSummary } from '../types/plan';
-import { getApiErrorMessage } from '../utils/apiErrors';
+import PlanForm from '../components/PlanForm';
+import { useToast } from '../components/toast/useToast';
+import type { CreatedPlan, CreatePlanRequest, PlanSummary } from '../types/plan';
+import { getApiErrorMessage, getApiFieldErrors } from '../utils/apiErrors';
 
 const Plans = () => {
   const { user, loading: authLoading } = useAuth();
+  const navigate = useNavigate();
+  const location = useLocation();
+  const toast = useToast();
   const [plans, setPlans] = useState<PlanSummary[]>([]);
   const [loading, setLoading] = useState(true);
   const [fetchError, setFetchError] = useState<string | null>(null);
+  const [creating, setCreating] = useState(false);
+  const [createError, setCreateError] = useState<string | null>(null);
+  const [createFieldErrors, setCreateFieldErrors] = useState<Record<string, string>>({});
+  const creatingRef = useRef(false);
+
+  const createPlan = async (payload: CreatePlanRequest): Promise<boolean> => {
+    if (authLoading || !user || creatingRef.current) return false;
+
+    creatingRef.current = true;
+    setCreating(true);
+    setCreateError(null);
+    setCreateFieldErrors({});
+
+    try {
+      const response = await api.post<{ data: CreatedPlan }>('/plans/', payload);
+      toast.success('Plan created successfully.');
+      navigate(`/plans/${response.data.data.id}`);
+      return true;
+    } catch (error) {
+      console.error('Failed to create plan', error);
+      const apiErrors = getApiFieldErrors(error);
+      const mappedErrors = Object.fromEntries(apiErrors
+        .filter(({ field }) => ['name', 'description', 'duration_days'].includes(field))
+        .map(({ field, message }) => [field, message]));
+      setCreateFieldErrors(mappedErrors);
+      const formError = apiErrors.find(({ field }) => !field || !Object.hasOwn(mappedErrors, field));
+      setCreateError(formError?.message ?? (Object.keys(mappedErrors).length
+        ? null
+        : getApiErrorMessage(error, 'Failed to create plan. Please try again.')));
+      return false;
+    } finally {
+      creatingRef.current = false;
+      setCreating(false);
+    }
+  };
 
   useEffect(() => {
     if (authLoading) return;
@@ -55,6 +95,34 @@ const Plans = () => {
           Discover structured plans to guide your training.
         </p>
       </header>
+
+      {authLoading ? (
+        <p role="status" aria-live="polite" className="mb-8 text-sm text-text-secondary">
+          Checking session...
+        </p>
+      ) : user ? (
+        <PlanForm
+          onSubmit={createPlan}
+          error={createError}
+          fieldErrors={createFieldErrors}
+          onClearFieldError={(field) => setCreateFieldErrors((previous) => ({ ...previous, [field]: '' }))}
+          loading={creating}
+        />
+      ) : (
+        <section className="mb-8 rounded-lg border border-border bg-surface p-5 sm:p-6">
+          <h2 className="text-lg font-semibold text-text">Create a plan</h2>
+          <p className="mt-1 text-sm leading-6 text-text-secondary">
+            Log in to create and manage your own plans.
+          </p>
+          <Link
+            to="/login"
+            state={{ from: location }}
+            className="mt-4 inline-flex rounded-md bg-primary px-4 py-2.5 text-sm font-medium text-white transition hover:bg-primary-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+          >
+            Log in to create a plan
+          </Link>
+        </section>
+      )}
 
       <section aria-labelledby="plan-library-heading">
         <header className="mb-4">
