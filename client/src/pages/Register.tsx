@@ -40,7 +40,7 @@ const Register = () => {
       setError(
         recognized.length === apiErrors.length && recognized.length > 0
           ? null
-          : apiErrors.find(({ field }) => !field)?.message ??
+          : apiErrors.find(({ field }) => !field || !["name", "email", "password"].includes(field))?.message ??
             getApiErrorMessage(requestError, "Unable to create your account. Please try again."),
       );
     } finally {

@@ -40,7 +40,7 @@ const Login = () => {
       setError(
         recognized.length === apiErrors.length && recognized.length > 0
           ? null
-          : apiErrors.find(({ field }) => !field)?.message ??
+          : apiErrors.find(({ field }) => !field || !["email", "password"].includes(field))?.message ??
             getApiErrorMessage(requestError, "Invalid email or password. Please try again."),
       );
     } finally {
