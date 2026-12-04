@@ -3,7 +3,7 @@ import { Link, useLocation, useNavigate } from 'react-router-dom';
 import api from '../api/api';
 import WorkoutBuilder from '../components/WorkoutBuilder';
 import WorkoutCard from '../components/WorkoutCard';
-import type { Workout, WorkoutFormState, WorkoutExerciseInput, Difficulty } from '../types/workout';
+import type { Workout, WorkoutFormState, WorkoutExerciseInput, WorkoutMutationResponse, Difficulty } from '../types/workout';
 import type { Exercise } from '../types/exercise';
 import useAuth from '../context/useAuth';
 import { getApiErrorMessage, getApiFieldErrors } from '../utils/apiErrors';
@@ -121,9 +121,9 @@ const Workouts = () => {
       setCreateError(null);
       setCreateFieldErrors({});
       setAdding(true);
-      const { data } = await api.post('/workouts/', payload);
+      const { data } = await api.post<{ data: WorkoutMutationResponse }>('/workouts/', payload);
 
-      const newWorkout: Workout = data.data;
+      const newWorkout: Workout = { ...data.data, is_owner: true };
 
       setWorkouts((prev) => [...prev, newWorkout]);
       toast.success('Workout created successfully.');
@@ -224,11 +224,12 @@ const Workouts = () => {
       setUpdateFieldErrors({});
       setUpdatingId(id);
 
-      const { data } = await api.patch(`/workouts/${id}`, editForm);
-      const updatedWorkout: Workout = data.data;
+      const { data } = await api.patch<{ data: WorkoutMutationResponse }>(`/workouts/${id}`, editForm);
 
       setWorkouts((prev) =>
-        prev.map((w) => (w.id === id ? updatedWorkout : w)),
+        prev.map((w) =>
+          w.id === id ? { ...w, ...data.data, is_owner: w.is_owner } : w,
+        ),
       );
 
       setEditingId(null);

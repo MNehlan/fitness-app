@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import api from '../api/api';
 import ExerciseForm from '../components/ExerciseForm';
-import type { Exercise, ExerciseFormState } from '../types/exercise';
+import type { Exercise, ExerciseFormState, ExerciseMutationResponse } from '../types/exercise';
 import ExerciseCard from '../components/ExerciseCard';
 import useAuth from '../context/useAuth';
 import { getApiErrorMessage, getApiFieldErrors } from '../utils/apiErrors';
@@ -111,9 +111,9 @@ const Exercises = () => {
       setCreateError(null);
       setCreateFieldErrors({});
       setAdding(true);
-      const { data } = await api.post('/exercises/', exerciseForm);
+      const { data } = await api.post<{ data: ExerciseMutationResponse }>('/exercises/', exerciseForm);
 
-      const newExercise: Exercise = data.data;
+      const newExercise: Exercise = { ...data.data, is_owner: true };
       setExercises((prev) => [...prev, newExercise]);
       setExerciseForm({ name: '', description: '' });
       toast.success('Exercise created successfully.');
@@ -212,12 +212,13 @@ const Exercises = () => {
       setUpdateFieldErrors({});
       setUpdatingId(id);
 
-      const { data } = await api.patch(`/exercises/${id}`, editForm);
-      const updatedExercise: Exercise = data.data;
+      const { data } = await api.patch<{ data: ExerciseMutationResponse }>(`/exercises/${id}`, editForm);
 
       setExercises((prev) =>
         prev.map((exercise) =>
-          exercise.id === id ? updatedExercise : exercise,
+          exercise.id === id
+            ? { ...exercise, ...data.data, is_owner: exercise.is_owner }
+            : exercise,
         ),
       );
 

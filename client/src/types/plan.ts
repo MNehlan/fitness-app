@@ -44,6 +44,22 @@ export interface PlanDaySummary {
   } | null;
 }
 
+export interface ScheduleWorkoutInput {
+  workout_id: string;
+  day_number: number;
+}
+
+export interface ScheduleWorkoutsRequest {
+  workouts: ScheduleWorkoutInput[];
+}
+
+export interface ScheduledWorkout {
+  id: string;
+  plan_id: string;
+  workout_id: string;
+  day_number: number;
+}
+
 export interface PlanDetail {
   id: string;
   name: string;

@@ -6,10 +6,18 @@ import PlanEditForm from "../components/PlanEditForm";
 import { useToast } from "../components/toast/useToast";
 import type {
   PlanDetail as PlanDetailResponse,
+  ScheduledWorkout,
+  ScheduleWorkoutsRequest,
   UpdatePlanRequest,
   UpdatedPlan,
 } from "../types/plan";
+import type { Workout } from "../types/workout";
 import { getApiErrorMessage, getApiFieldErrors } from "../utils/apiErrors";
+
+type ScheduleEditor = {
+  dayNumber: number;
+  mode: "add" | "move";
+};
 
 const PlanDetail = () => {
   const { id } = useParams<{ id: string }>();
@@ -20,6 +28,17 @@ const PlanDetail = () => {
   const updatingRef = useRef(false);
   const [deleting, setDeleting] = useState(false);
   const deletingRef = useRef(false);
+  const [schedulePending, setSchedulePending] = useState(false);
+  const schedulePendingRef = useRef(false);
+  const [scheduleError, setScheduleError] = useState<string | null>(null);
+  const [scheduleEditor, setScheduleEditor] = useState<ScheduleEditor | null>(null);
+  const [selectedWorkoutId, setSelectedWorkoutId] = useState("");
+  const [destinationDay, setDestinationDay] = useState("");
+  const [workoutsResult, setWorkoutsResult] = useState<{
+    planId: string;
+    workouts: Workout[];
+    error: string | null;
+  } | null>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [updateError, setUpdateError] = useState<string | null>(null);
   const [updateFieldErrors, setUpdateFieldErrors] = useState<
@@ -42,9 +61,49 @@ const PlanDetail = () => {
         ? "Plan ID is missing."
         : null;
   const planLoading = Boolean(id) && !plan && !planError;
+  const scheduleBusy = schedulePending || updating || deleting;
+  const currentWorkoutsResult =
+    id && workoutsResult?.planId === id ? workoutsResult : null;
+  const workouts = currentWorkoutsResult?.workouts ?? [];
+  const workoutsError = currentWorkoutsResult?.error ?? null;
+  const workoutsLoading = Boolean(plan?.is_owner) && !currentWorkoutsResult;
+
+  useEffect(() => {
+    if (!id || !plan?.is_owner) return;
+
+    const controller = new AbortController();
+    let active = true;
+    const fetchWorkouts = async () => {
+      try {
+        const { data } = await api.get<{ data: Workout[] }>("/workouts", {
+          signal: controller.signal,
+        });
+        if (active) {
+          setWorkoutsResult({ planId: id, workouts: data.data, error: null });
+        }
+      } catch (error) {
+        if (!active || controller.signal.aborted || axios.isCancel(error)) return;
+        console.error("Failed to load workouts for plan scheduling", error);
+        setWorkoutsResult({
+          planId: id,
+          workouts: [],
+          error: getApiErrorMessage(
+            error,
+            "Failed to load available workouts. Please try again.",
+          ),
+        });
+      }
+    };
+
+    void fetchWorkouts();
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [id, plan?.is_owner]);
 
   const startEditing = () => {
-    if (!plan?.is_owner || updatingRef.current || deletingRef.current) return;
+    if (!plan?.is_owner || updatingRef.current || deletingRef.current || schedulePendingRef.current) return;
     setUpdateError(null);
     setUpdateFieldErrors({});
     setEditing(true);
@@ -58,7 +117,7 @@ const PlanDetail = () => {
   };
 
   const updatePlan = async (values: UpdatePlanRequest): Promise<boolean> => {
-    if (!id || !plan?.is_owner || updatingRef.current || deletingRef.current)
+    if (!id || !plan?.is_owner || updatingRef.current || deletingRef.current || schedulePendingRef.current)
       return false;
     updatingRef.current = true;
     setUpdating(true);
@@ -129,7 +188,7 @@ const PlanDetail = () => {
   };
 
   const deletePlan = async () => {
-    if (!id || !plan?.is_owner || deletingRef.current || updatingRef.current)
+    if (!id || !plan?.is_owner || deletingRef.current || updatingRef.current || schedulePendingRef.current)
       return;
 
     deletingRef.current = true;
@@ -149,6 +208,98 @@ const PlanDetail = () => {
       deletingRef.current = false;
       setDeleting(false);
     }
+  };
+
+  const openScheduleEditor = (dayNumber: number, mode: ScheduleEditor["mode"]) => {
+    if (!plan?.is_owner || scheduleBusy) return;
+    setScheduleError(null);
+    setSelectedWorkoutId("");
+    setDestinationDay("");
+    setScheduleEditor({ dayNumber, mode });
+  };
+
+  const cancelScheduleEditor = () => {
+    if (scheduleBusy) return;
+    setScheduleEditor(null);
+    setScheduleError(null);
+  };
+
+  const runScheduleMutation = async (
+    request: () => Promise<unknown>,
+    successMessage: string,
+  ) => {
+    if (!id || !plan?.is_owner || schedulePendingRef.current || updatingRef.current || deletingRef.current) return;
+
+    schedulePendingRef.current = true;
+    setSchedulePending(true);
+    setScheduleError(null);
+
+    try {
+      await request();
+      setScheduleEditor(null);
+      toast.success(successMessage);
+
+      try {
+        const refreshed = await api.get<{ data: PlanDetailResponse }>("/plans/" + id);
+        setPlanResult((current) =>
+          current?.id === id ? { id, plan: refreshed.data.data } : current,
+        );
+      } catch (refreshError) {
+        console.error("Schedule change succeeded, but failed to refresh the plan", refreshError);
+        toast.error(
+          "Schedule change succeeded, but the schedule could not be refreshed. Reload this page to see the latest schedule.",
+        );
+      }
+    } catch (error) {
+      console.error("Failed to update plan schedule", error);
+      const fieldErrors = getApiFieldErrors(error);
+      setScheduleError(
+        fieldErrors.length
+          ? fieldErrors.map(({ message }) => message).join(" ")
+          : getApiErrorMessage(error, "Failed to update the schedule. Please try again."),
+      );
+    } finally {
+      schedulePendingRef.current = false;
+      setSchedulePending(false);
+    }
+  };
+
+  const scheduleWorkout = async (dayNumber: number) => {
+    if (!selectedWorkoutId) {
+      setScheduleError("Choose a workout to schedule.");
+      return;
+    }
+    const payload: ScheduleWorkoutsRequest = {
+      workouts: [{ workout_id: selectedWorkoutId, day_number: dayNumber }],
+    };
+    await runScheduleMutation(
+      () => api.post<{ data: ScheduledWorkout[] }>("/plans/" + id + "/workouts", payload),
+      "Workout scheduled successfully.",
+    );
+  };
+
+  const moveScheduledWorkout = async (planWorkoutId: string) => {
+    const dayNumber = Number(destinationDay);
+    if (!plan || !Number.isInteger(dayNumber) || dayNumber < 1 || dayNumber > plan.duration_days) {
+      setScheduleError("Choose an empty day within this plan's duration.");
+      return;
+    }
+    await runScheduleMutation(
+      () => api.patch<{ data: ScheduledWorkout }>(
+        "/plans/" + id + "/workouts/" + planWorkoutId,
+        { day_number: dayNumber },
+      ),
+      "Workout moved successfully.",
+    );
+  };
+
+  const removeScheduledWorkout = async (planWorkoutId: string) => {
+    await runScheduleMutation(
+      () => api.delete<{ data: ScheduledWorkout }>(
+        "/plans/" + id + "/workouts/" + planWorkoutId,
+      ),
+      "Workout removed from plan successfully.",
+    );
   };
 
   useEffect(() => {
@@ -261,7 +412,7 @@ const PlanDetail = () => {
                 <button
                   type="button"
                   onClick={startEditing}
-                  disabled={deleting}
+                  disabled={deleting || schedulePending}
                   className="rounded-md border border-border px-4 py-2 text-sm font-medium text-text transition hover:bg-background focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-60"
                 >
                   Edit
@@ -269,7 +420,7 @@ const PlanDetail = () => {
                 <button
                   type="button"
                   onClick={deletePlan}
-                  disabled={deleting || updating}
+                  disabled={deleting || updating || schedulePending}
                   className="rounded-md border border-error px-4 py-2 text-sm font-medium text-error transition hover:bg-error/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-error disabled:cursor-not-allowed disabled:opacity-60"
                 >
                   {deleting ? "Deleting..." : "Delete"}
@@ -311,6 +462,12 @@ const PlanDetail = () => {
           </p>
         </div>
 
+        {scheduleError && (
+          <p role="alert" className="rounded-md bg-error/10 px-3 py-2 text-sm text-error">
+            {scheduleError}
+          </p>
+        )}
+
         {plan.days.length === 0 ? (
           <div className="rounded-lg border border-border bg-surface px-6 py-8 text-center">
             <p className="text-sm text-text-secondary">
@@ -319,26 +476,182 @@ const PlanDetail = () => {
           </div>
         ) : (
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-            {plan.days.map((day) => (
-              <Link
-                key={day.day_number}
-                to={`/plans/${id}/days/${day.day_number}`}
-                className="min-h-20 rounded-lg border border-border bg-surface p-4 text-left transition hover:border-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
-              >
-                <span className="block text-sm font-semibold text-text">
-                  Day {day.day_number}
-                </span>
-                {day.workout ? (
-                  <span className="mt-1 block text-sm text-text-secondary">
-                    Workout: {day.workout.name}
-                  </span>
-                ) : (
-                  <span className="mt-1 inline-flex rounded-full border border-border bg-background px-2 py-0.5 text-xs font-medium text-text-secondary">
-                    Rest day
-                  </span>
-                )}
-              </Link>
-            ))}
+            {plan.days.map((day) => {
+              const editor =
+                scheduleEditor?.dayNumber === day.day_number ? scheduleEditor : null;
+              const emptyDays = plan.days.filter(
+                (candidate) =>
+                  candidate.workout === null && candidate.day_number !== day.day_number,
+              );
+
+              return (
+                <article key={day.day_number} className="rounded-lg border border-border bg-surface p-4">
+                  <Link
+                    to={"/plans/" + id + "/days/" + day.day_number}
+                    className="block min-h-12 rounded-md text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                  >
+                    <span className="block text-sm font-semibold text-text">Day {day.day_number}</span>
+                    {day.workout ? (
+                      <span className="mt-1 block text-sm text-text-secondary">
+                        Workout: {day.workout.name}
+                      </span>
+                    ) : (
+                      <span className="mt-1 inline-flex rounded-full border border-border bg-background px-2 py-0.5 text-xs font-medium text-text-secondary">
+                        Rest day
+                      </span>
+                    )}
+                  </Link>
+
+                  {plan.is_owner === true && (
+                    <div className="mt-3 space-y-3">
+                      {!day.workout ? (
+                        <button
+                          type="button"
+                          onClick={() => openScheduleEditor(day.day_number, "add")}
+                          disabled={scheduleBusy}
+                          className="rounded-md border border-border px-3 py-2 text-sm font-medium text-primary hover:bg-background focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-60"
+                        >
+                          Schedule workout
+                        </button>
+                      ) : (
+                        <div className="flex flex-wrap gap-2">
+                          <button
+                            type="button"
+                            onClick={() => openScheduleEditor(day.day_number, "move")}
+                            disabled={scheduleBusy}
+                            className="rounded-md border border-border px-3 py-2 text-sm font-medium text-text hover:bg-background focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-60"
+                          >
+                            Move workout
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void removeScheduledWorkout(day.workout!.plan_workout_id)}
+                            disabled={scheduleBusy}
+                            className="rounded-md border border-error px-3 py-2 text-sm font-medium text-error hover:bg-error/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-error disabled:cursor-not-allowed disabled:opacity-60"
+                          >
+                            Remove from plan
+                          </button>
+                        </div>
+                      )}
+
+                      {editor?.mode === "add" && (
+                        <form
+                          className="space-y-3 rounded-md border border-border bg-background p-3"
+                          onSubmit={(event) => {
+                            event.preventDefault();
+                            void scheduleWorkout(day.day_number);
+                          }}
+                        >
+                          {workoutsLoading ? (
+                            <p role="status" className="text-sm text-text-secondary">Loading available workouts...</p>
+                          ) : workoutsError ? (
+                            <p role="alert" className="text-sm text-error">{workoutsError}</p>
+                          ) : workouts.length === 0 ? (
+                            <p className="text-sm text-text-secondary">
+                              No workouts are available. Create one from the{" "}
+                              <Link className="font-medium text-primary underline" to="/workouts">Workouts page</Link>.
+                            </p>
+                          ) : (
+                            <>
+                              <label className="block text-sm font-medium text-text">
+                                Workout
+                                <select
+                                  value={selectedWorkoutId}
+                                  onChange={(event) => setSelectedWorkoutId(event.target.value)}
+                                  disabled={schedulePending}
+                                  className="mt-1 block w-full rounded-md border border-border bg-surface px-3 py-2 text-text"
+                                >
+                                  <option value="">Choose a workout</option>
+                                  {workouts.map((workout) => (
+                                    <option key={workout.id} value={workout.id}>{workout.name}</option>
+                                  ))}
+                                </select>
+                              </label>
+                              <p className="text-xs text-text-secondary">A workout can be scheduled on more than one day.</p>
+                              <div className="flex gap-2">
+                                <button
+                                  type="submit"
+                                  disabled={!selectedWorkoutId || scheduleBusy}
+                                  className="rounded-md bg-primary px-3 py-2 text-sm font-medium text-white disabled:cursor-not-allowed disabled:opacity-60"
+                                >
+                                  {schedulePending ? "Scheduling..." : "Save"}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={cancelScheduleEditor}
+                                  disabled={scheduleBusy}
+                                  className="rounded-md border border-border px-3 py-2 text-sm font-medium text-text disabled:cursor-not-allowed disabled:opacity-60"
+                                >
+                                  Cancel
+                                </button>
+                              </div>
+                            </>
+                          )}
+                          {(workoutsLoading || workoutsError || workouts.length === 0) && (
+                            <button
+                              type="button"
+                              onClick={cancelScheduleEditor}
+                              disabled={scheduleBusy}
+                              className="rounded-md border border-border px-3 py-2 text-sm font-medium text-text"
+                            >
+                              Close
+                            </button>
+                          )}
+                        </form>
+                      )}
+
+                      {editor?.mode === "move" && day.workout && (
+                        <form
+                          className="space-y-3 rounded-md border border-border bg-background p-3"
+                          onSubmit={(event) => {
+                            event.preventDefault();
+                            void moveScheduledWorkout(day.workout!.plan_workout_id);
+                          }}
+                        >
+                          {emptyDays.length === 0 ? (
+                            <p className="text-sm text-text-secondary">There are no empty days available to move this workout to.</p>
+                          ) : (
+                            <label className="block text-sm font-medium text-text">
+                              Move to day
+                              <select
+                                value={destinationDay}
+                                onChange={(event) => setDestinationDay(event.target.value)}
+                                disabled={schedulePending}
+                                className="mt-1 block w-full rounded-md border border-border bg-surface px-3 py-2 text-text"
+                              >
+                                <option value="">Choose an empty day</option>
+                                {emptyDays.map((emptyDay) => (
+                                  <option key={emptyDay.day_number} value={emptyDay.day_number}>Day {emptyDay.day_number}</option>
+                                ))}
+                              </select>
+                            </label>
+                          )}
+                          <div className="flex gap-2">
+                            {emptyDays.length > 0 && (
+                              <button
+                                type="submit"
+                                disabled={!destinationDay || scheduleBusy}
+                                className="rounded-md bg-primary px-3 py-2 text-sm font-medium text-white disabled:cursor-not-allowed disabled:opacity-60"
+                              >
+                                {schedulePending ? "Moving..." : "Move"}
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={cancelScheduleEditor}
+                              disabled={scheduleBusy}
+                              className="rounded-md border border-border px-3 py-2 text-sm font-medium text-text disabled:cursor-not-allowed disabled:opacity-60"
+                            >
+                              Cancel
+                            </button>
+                          </div>
+                        </form>
+                      )}
+                    </div>
+                  )}
+                </article>
+              );
+            })}
           </div>
         )}
       </section>

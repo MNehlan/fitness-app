@@ -9,6 +9,8 @@ export type Workout = {
   is_owner: boolean;
 };
 
+export type WorkoutMutationResponse = Omit<Workout, 'is_owner'>;
+
 export interface CreateWorkout {
   name: string;
   difficulty: Difficulty;

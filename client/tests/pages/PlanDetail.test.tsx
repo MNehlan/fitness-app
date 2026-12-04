@@ -14,15 +14,17 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import PlanDetail from "../../src/pages/PlanDetail";
 import { ToastProvider } from "../../src/components/toast/ToastProvider";
 
-const { apiGet, apiPatch, apiDelete } = vi.hoisted(() => ({
+const { apiGet, apiPost, apiPatch, apiDelete } = vi.hoisted(() => ({
   apiGet: vi.fn(),
+  apiPost: vi.fn(),
   apiPatch: vi.fn(),
   apiDelete: vi.fn(),
 }));
 vi.mock("../../src/api/api.ts", () => ({
-  default: { get: apiGet, patch: apiPatch, delete: apiDelete },
+  default: { get: apiGet, post: apiPost, patch: apiPatch, delete: apiDelete },
 }));
 const uuid = "123e4567-e89b-12d3-a456-426614174000";
+const planUrl = "/plans/" + uuid;
 const plan = {
   id: uuid,
   name: "Strength plan",
@@ -39,6 +41,48 @@ const plan = {
       },
     },
     { day_number: 2, workout: null },
+  ],
+};
+const availableWorkout = {
+  id: "workout-1",
+  name: "Strength day",
+  difficulty: "medium" as const,
+  created_at: "2026-01-01T00:00:00.000Z",
+  updated_at: "2026-01-01T00:00:00.000Z",
+  is_owner: true,
+};
+const scheduledRow = {
+  id: "link-2",
+  plan_id: uuid,
+  workout_id: availableWorkout.id,
+  day_number: 2,
+};
+const scheduledPlan = {
+  ...plan,
+  days: [
+    plan.days[0],
+    {
+      day_number: 2,
+      workout: {
+        plan_workout_id: scheduledRow.id,
+        id: availableWorkout.id,
+        name: availableWorkout.name,
+      },
+    },
+  ],
+};
+const movedPlan = {
+  ...plan,
+  days: [
+    { day_number: 1, workout: null },
+    {
+      day_number: 2,
+      workout: {
+        plan_workout_id: "link-1",
+        id: availableWorkout.id,
+        name: availableWorkout.name,
+      },
+    },
   ],
 };
 const response = (data: unknown) => ({ data: { data } });
@@ -105,7 +149,10 @@ function renderDetail() {
 describe("PlanDetail page", () => {
   beforeEach(() => {
     vi.resetAllMocks();
-    apiGet.mockResolvedValue(response(plan));
+    apiGet.mockImplementation((url: string) =>
+      Promise.resolve(response(url === "/workouts" ? [availableWorkout] : plan)),
+    );
+    apiPost.mockResolvedValue(response([scheduledRow]));
     apiPatch.mockResolvedValue(
       response({
         id: uuid,
@@ -143,6 +190,171 @@ describe("PlanDetail page", () => {
       `/plans/${uuid}/days/2`,
     );
   });
+  it("schedules the selected workout on an empty day using the backend payload, then refreshes", async () => {
+    let planReads = 0;
+    apiGet.mockImplementation((url: string) => {
+      if (url === "/workouts") return Promise.resolve(response([availableWorkout]));
+      planReads += 1;
+      return Promise.resolve(response(planReads === 1 ? plan : scheduledPlan));
+    });
+    apiPost.mockResolvedValue(response([scheduledRow]));
+    renderDetail();
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Schedule workout" }));
+    await user.selectOptions(await screen.findByRole("combobox", { name: "Workout" }), availableWorkout.id);
+    await user.click(screen.getByRole("button", { name: "Save" }));
+
+    expect(apiGet).toHaveBeenCalledWith("/workouts", expect.anything());
+    expect(apiPost).toHaveBeenCalledWith(planUrl + "/workouts", {
+      workouts: [{ workout_id: availableWorkout.id, day_number: 2 }],
+    });
+    expect(await screen.findAllByText("Workout: Strength day", { selector: "span" })).toHaveLength(2);
+    expect(apiGet.mock.calls.filter(([url]) => url === planUrl)).toHaveLength(2);
+  });
+  it("keeps schedule viewing available while the workout list loads and permits the same workout on another day", async () => {
+    const workoutRequest = deferred<ReturnType<typeof response>>();
+    apiGet.mockImplementation((url: string) =>
+      url === "/workouts" ? workoutRequest.promise : Promise.resolve(response(plan)),
+    );
+    apiPost.mockResolvedValue(response([scheduledRow]));
+    renderDetail();
+    const user = userEvent.setup();
+    expect(await screen.findByRole("link", { name: /Day 1/ })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Schedule workout" }));
+    expect(screen.getByText("Loading available workouts...")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Day 1/ })).toBeInTheDocument();
+    await act(async () => workoutRequest.resolve(response([availableWorkout])));
+    await user.selectOptions(await screen.findByRole("combobox", { name: "Workout" }), availableWorkout.id);
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    expect(apiPost).toHaveBeenCalledWith(planUrl + "/workouts", {
+      workouts: [{ workout_id: availableWorkout.id, day_number: 2 }],
+    });
+  });
+  it("moves a scheduled workout to an empty day and refreshes the plan", async () => {
+    let planReads = 0;
+    apiGet.mockImplementation((url: string) => {
+      if (url === "/workouts") return Promise.resolve(response([availableWorkout]));
+      planReads += 1;
+      return Promise.resolve(response(planReads === 1 ? plan : movedPlan));
+    });
+    apiPatch.mockResolvedValue(response({ ...scheduledRow, id: "link-1" }));
+    renderDetail();
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Move workout" }));
+    await user.selectOptions(screen.getByRole("combobox", { name: "Move to day" }), "2");
+    await user.click(screen.getByRole("button", { name: "Move" }));
+    expect(apiPatch).toHaveBeenCalledWith(planUrl + "/workouts/link-1", { day_number: 2 });
+    expect(await screen.findByText("Workout: Strength day", { selector: "span" })).toBeInTheDocument();
+    expect(apiGet.mock.calls.filter(([url]) => url === planUrl)).toHaveLength(2);
+  });
+  it("removes a schedule link, leaves the workout alone, and refreshes the plan", async () => {
+    const removedPlan = { ...plan, days: plan.days.map((day) => ({ ...day, workout: null })) };
+    let planReads = 0;
+    apiGet.mockImplementation((url: string) => {
+      if (url === "/workouts") return Promise.resolve(response([availableWorkout]));
+      planReads += 1;
+      return Promise.resolve(response(planReads === 1 ? plan : removedPlan));
+    });
+    apiDelete.mockResolvedValue(response({
+      id: "link-1", plan_id: uuid, workout_id: "workout-1", day_number: 1,
+    }));
+    renderDetail();
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Remove from plan" }));
+    expect(apiDelete).toHaveBeenCalledWith(planUrl + "/workouts/link-1");
+    expect(await screen.findAllByText("Rest day")).toHaveLength(2);
+    expect(apiGet.mock.calls.filter(([url]) => url === planUrl)).toHaveLength(2);
+  });
+  it("reports workout-list errors without hiding the schedule", async () => {
+    apiGet.mockImplementation((url: string) =>
+      url === "/workouts"
+        ? Promise.reject(apiError(500, { message: "Unavailable" }))
+        : Promise.resolve(response(plan)),
+    );
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    renderDetail();
+    const user = userEvent.setup();
+    expect(await screen.findByRole("link", { name: /Day 1/ })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Schedule workout" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Failed to load available workouts.");
+    expect(screen.getByRole("link", { name: /Day 1/ })).toBeInTheDocument();
+  });
+  it("disables schedule actions while a mutation is pending", async () => {
+    const request = deferred<ReturnType<typeof response>>();
+    apiPost.mockReturnValue(request.promise);
+    renderDetail();
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Schedule workout" }));
+    await user.selectOptions(await screen.findByRole("combobox", { name: "Workout" }), availableWorkout.id);
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    expect(screen.getByRole("button", { name: "Scheduling..." })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Schedule workout" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Move workout" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Remove from plan" })).toBeDisabled();
+    expect(apiPost).toHaveBeenCalledTimes(1);
+    await act(async () => request.resolve(response([scheduledRow])));
+  });
+  it("preserves the current schedule and reports occupied-day API failures", async () => {
+    apiPost.mockRejectedValue(apiError(409, { message: "One or more days already have a scheduled workout" }));
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    renderDetail();
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Schedule workout" }));
+    await user.selectOptions(await screen.findByRole("combobox", { name: "Workout" }), availableWorkout.id);
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("One or more days already have a scheduled workout");
+    expect(screen.getByText("Workout: Strength day")).toBeInTheDocument();
+    expect(screen.getByText("Rest day")).toBeInTheDocument();
+    expect(apiGet.mock.calls.filter(([url]) => url === planUrl)).toHaveLength(1);
+  });
+  it("preserves the schedule and reports move and removal API failures", async () => {
+    apiPatch.mockRejectedValue(apiError(409, {
+      message: "This day already has a scheduled workout",
+    }));
+    apiDelete.mockRejectedValue(apiError(404, {
+      message: "Scheduled Workout not found",
+    }));
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    renderDetail();
+    const user = userEvent.setup();
+
+    await user.click(await screen.findByRole("button", { name: "Move workout" }));
+    await user.selectOptions(screen.getByRole("combobox", { name: "Move to day" }), "2");
+    await user.click(screen.getByRole("button", { name: "Move" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "This day already has a scheduled workout",
+    );
+    expect(screen.getByText("Workout: Strength day")).toBeInTheDocument();
+    expect(screen.getByText("Rest day")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Remove from plan" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Scheduled Workout not found");
+    expect(screen.getByText("Workout: Strength day")).toBeInTheDocument();
+    expect(apiPatch).toHaveBeenCalledWith(planUrl + "/workouts/link-1", { day_number: 2 });
+    expect(apiDelete).toHaveBeenCalledWith(planUrl + "/workouts/link-1");
+    expect(apiGet.mock.calls.filter(([url]) => url === planUrl)).toHaveLength(1);
+  });
+  it("reports a successful mutation separately when refreshing plan detail fails", async () => {
+    let planReads = 0;
+    apiGet.mockImplementation((url: string) => {
+      if (url === "/workouts") return Promise.resolve(response([availableWorkout]));
+      planReads += 1;
+      return planReads === 1
+        ? Promise.resolve(response(plan))
+        : Promise.reject(apiError(500, { message: "Refresh failed" }));
+    });
+    apiPost.mockResolvedValue(response([scheduledRow]));
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    renderDetail();
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Schedule workout" }));
+    await user.selectOptions(await screen.findByRole("combobox", { name: "Workout" }), availableWorkout.id);
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    const notifications = within(screen.getByRole("region", { name: "Notifications" }));
+    expect(await notifications.findByText("Workout scheduled successfully.")).toBeInTheDocument();
+    expect(await notifications.findByText(/Schedule change succeeded, but the schedule could not be refreshed/)).toBeInTheDocument();
+    expect(screen.queryByText("Failed to update the schedule. Please try again.")).not.toBeInTheDocument();
+  });
   it("shows an unavailable message when plan fetching fails", async () => {
     apiGet.mockRejectedValue(apiError(404, { message: "Plan not found" }));
     vi.spyOn(console, "error").mockImplementation(() => undefined);
@@ -157,7 +369,11 @@ describe("PlanDetail page", () => {
     await screen.findByRole("heading", { name: "Strength plan" });
     expect(screen.getByRole("button", { name: "Edit" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Delete" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Schedule workout" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Move workout" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Remove from plan" })).toBeInTheDocument();
     cleanup();
+    apiGet.mockClear();
     apiGet.mockResolvedValue(response({ ...plan, is_owner: false }));
     renderDetail();
     await screen.findByRole("heading", { name: "Strength plan" });
@@ -167,6 +383,10 @@ describe("PlanDetail page", () => {
     expect(
       screen.queryByRole("button", { name: "Delete" }),
     ).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Schedule workout" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Move workout" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Remove from plan" })).not.toBeInTheDocument();
+    expect(apiGet.mock.calls.some(([url]) => url === "/workouts")).toBe(false);
   });
   it("submits the update payload, refreshes displayed plan and schedule, and shows success", async () => {
     const refreshed = {
@@ -184,9 +404,12 @@ describe("PlanDetail page", () => {
         duration_days: 3,
       }),
     );
-    apiGet
-      .mockResolvedValueOnce(response(plan))
-      .mockResolvedValueOnce(response(refreshed));
+    let planReads = 0;
+    apiGet.mockImplementation((url: string) => {
+      if (url === "/workouts") return Promise.resolve(response([availableWorkout]));
+      planReads += 1;
+      return Promise.resolve(response(planReads === 1 ? plan : refreshed));
+    });
     renderDetail();
     const u = userEvent.setup();
     await u.click(await screen.findByRole("button", { name: "Edit" }));
@@ -220,7 +443,7 @@ describe("PlanDetail page", () => {
       "href",
       `/plans/${uuid}/days/3`,
     );
-    expect(apiGet).toHaveBeenCalledTimes(2);
+    expect(apiGet).toHaveBeenCalledTimes(3);
     expect(
       within(screen.getByRole("region", { name: "Notifications" })).getByRole(
         "status",

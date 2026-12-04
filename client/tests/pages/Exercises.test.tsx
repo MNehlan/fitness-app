@@ -29,10 +29,12 @@ vi.mock('../../src/api/api.ts', () => ({
 
 const authenticatedUser = { id: 'user-1', name: 'Avery Example', email: 'avery@example.com' };
 const ownedExercise = {
-  id: 'exercise-1', name: 'Squat', description: 'A lower-body exercise.', is_owner: true,
+  id: 'exercise-1', name: 'Squat', description: 'A lower-body exercise.',
+  created_at: '2026-01-01T00:00:00.000Z', updated_at: '2026-01-01T00:00:00.000Z', is_owner: true,
 };
 const sharedExercise = {
-  id: 'exercise-2', name: 'Push-up', description: null, is_owner: false,
+  id: 'exercise-2', name: 'Push-up', description: null,
+  created_at: '2026-01-01T00:00:00.000Z', updated_at: '2026-01-01T00:00:00.000Z', is_owner: false,
 };
 
 function response(data: unknown) {
@@ -162,7 +164,10 @@ describe('Exercises page', () => {
   });
 
   it('creates an exercise with the entered payload, resets the form, and shows a success toast', async () => {
-    const created = { id: 'exercise-3', name: 'Deadlift', description: 'Hip hinge.', is_owner: true };
+    const created = {
+      id: 'exercise-3', name: 'Deadlift', description: 'Hip hinge.',
+      created_at: '2026-01-02T00:00:00.000Z', updated_at: '2026-01-02T00:00:00.000Z',
+    };
     apiPost.mockResolvedValue(response(created));
     renderExercises();
     const user = userEvent.setup();
@@ -175,6 +180,9 @@ describe('Exercises page', () => {
 
     expect(apiPost).toHaveBeenCalledWith('/exercises/', { name: created.name, description: created.description });
     expect(await screen.findByRole('heading', { name: 'Deadlift' })).toBeInTheDocument();
+    const createdCard = await getExerciseCard('Deadlift');
+    expect(createdCard.getByRole('button', { name: 'Edit' })).toBeInTheDocument();
+    expect(createdCard.getByRole('button', { name: 'Delete' })).toBeInTheDocument();
     expect(screen.getByRole('textbox', { name: /Name/ })).toHaveValue('');
     expect(screen.getByRole('textbox', { name: 'Description' })).toHaveValue('');
     expect(within(screen.getByRole('region', { name: 'Notifications' })).getByRole('status')).toHaveTextContent('Exercise created successfully.');
@@ -221,7 +229,9 @@ describe('Exercises page', () => {
   });
 
   it('updates an exercise with the entered payload and shows the updated card and toast', async () => {
-    const updated = { ...ownedExercise, name: 'Front squat', description: 'Updated description.' };
+    const { is_owner, ...mutationResponse } = ownedExercise;
+    expect(is_owner).toBe(true);
+    const updated = { ...mutationResponse, name: 'Front squat', description: 'Updated description.' };
     apiPatch.mockResolvedValue(response(updated));
     renderExercises();
     const user = userEvent.setup();
@@ -241,6 +251,9 @@ describe('Exercises page', () => {
     });
     expect(await screen.findByRole('heading', { name: 'Front squat' })).toBeInTheDocument();
     expect(screen.getByText('Updated description.')).toBeInTheDocument();
+    const updatedCard = await getExerciseCard('Front squat');
+    expect(updatedCard.getByRole('button', { name: 'Edit' })).toBeInTheDocument();
+    expect(updatedCard.getByRole('button', { name: 'Delete' })).toBeInTheDocument();
     expect(within(screen.getByRole('region', { name: 'Notifications' })).getByRole('status')).toHaveTextContent('Exercise updated successfully.');
   });
 
@@ -309,7 +322,10 @@ describe('Exercises page', () => {
     await user.click(screen.getByRole('button', { name: 'Add exercise' }));
     expect(screen.getByRole('button', { name: 'Adding exercise...' })).toBeDisabled();
 
-    request.resolve(response({ id: 'exercise-3', name: 'Deadlift', description: '', is_owner: true }));
+    request.resolve(response({
+      id: 'exercise-3', name: 'Deadlift', description: '',
+      created_at: '2026-01-02T00:00:00.000Z', updated_at: '2026-01-02T00:00:00.000Z',
+    }));
     expect(await screen.findByRole('heading', { name: 'Deadlift' })).toBeInTheDocument();
   });
 
@@ -324,7 +340,9 @@ describe('Exercises page', () => {
     expect(screen.getByRole('button', { name: 'Saving changes...' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled();
 
-    request.resolve(response({ ...ownedExercise, name: 'Squat' }));
+    const { is_owner, ...mutationResponse } = ownedExercise;
+    expect(is_owner).toBe(true);
+    request.resolve(response({ ...mutationResponse, name: 'Squat' }));
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Cancel' })).not.toBeInTheDocument());
   });
 

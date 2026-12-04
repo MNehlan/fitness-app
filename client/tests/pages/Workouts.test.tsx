@@ -314,8 +314,9 @@ describe("Workouts page", () => {
 
   it("creates a workout with the entered data, resets the builder, and shows a success toast", async () => {
     const created = {
-      ...ownedWorkout,
       id: "workout-3",
+      created_at: ownedWorkout.created_at,
+      updated_at: ownedWorkout.updated_at,
       name: "Full body",
       difficulty: "hard" as const,
     };
@@ -348,6 +349,9 @@ describe("Workouts page", () => {
     expect(
       await screen.findByRole("heading", { name: "Full body" }),
     ).toBeInTheDocument();
+    const createdCard = getWorkoutCard("Full body");
+    expect(createdCard.getByRole("button", { name: "Edit" })).toBeInTheDocument();
+    expect(createdCard.getByRole("button", { name: "Delete" })).toBeInTheDocument();
     expect(screen.getByRole("textbox", { name: /Name/ })).toHaveValue("");
     expect(screen.getByRole("combobox", { name: "Difficulty" })).toHaveValue(
       "medium",
@@ -422,8 +426,10 @@ describe("Workouts page", () => {
   });
 
   it("opens an edit form with initial values, updates the workout, and shows a toast", async () => {
+    const { is_owner, ...mutationResponse } = ownedWorkout;
+    expect(is_owner).toBe(true);
     const updated = {
-      ...ownedWorkout,
+      ...mutationResponse,
       name: "  Upper body  ",
       difficulty: "hard" as const,
     };
@@ -464,6 +470,9 @@ describe("Workouts page", () => {
       name: "Upper body",
     });
     expect(updatedHeading.textContent).toBe("  Upper body  ");
+    const updatedCard = getWorkoutCard("Upper body");
+    expect(updatedCard.getByRole("button", { name: "Edit" })).toBeInTheDocument();
+    expect(updatedCard.getByRole("button", { name: "Delete" })).toBeInTheDocument();
     expect(
       within(screen.getByRole("region", { name: "Notifications" })).getByRole(
         "status",
