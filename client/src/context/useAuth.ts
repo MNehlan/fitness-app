@@ -6,6 +6,7 @@ interface AuthContextType {
   loading: boolean;
   error: string | null;
   login: (credentials: LoginCredentials) => Promise<void>;
+  demoLogin: () => Promise<void>;
   logout: () => Promise<void>;
   register: (data: RegisterCredentials) => Promise<void>;
 }

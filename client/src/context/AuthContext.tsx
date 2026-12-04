@@ -85,6 +85,12 @@ export const AuthProvider = ({ children }: AuthProviderProps) => {
     setError(null);
   };
 
+  const demoLogin = async () => {
+    const response = await api.post("/auth/demo-login");
+    setUser(response.data.data);
+    setError(null);
+  };
+
   const register = async (data: RegisterCredentials) => {
     const response = await api.post("/auth/register", data);
 
@@ -99,7 +105,7 @@ export const AuthProvider = ({ children }: AuthProviderProps) => {
   };
 
   return (
-    <AuthContext.Provider value={{ user, loading, error, login, logout, register }}>
+    <AuthContext.Provider value={{ user, loading, error, login, demoLogin, logout, register }}>
       {children}
     </AuthContext.Provider>
   );

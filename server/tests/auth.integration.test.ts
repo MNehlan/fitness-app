@@ -128,6 +128,27 @@ describe("cookie authentication", () => {
     }
   });
 
+  it("prevents registration with the configured demo email", async () => {
+    const email = uniqueEmail();
+    const oldEmail = env.DEMO_USER_EMAIL;
+    try {
+      env.DEMO_USER_EMAIL = email;
+      const response = await request(app).post("/api/auth/register").send({
+        name: "Reserved Address Attempt",
+        email: email.toUpperCase(),
+        password: validPassword,
+      });
+
+      expect(response.status).toBe(409);
+      expect(response.body).toMatchObject({ success: false, message: "This email already exists" });
+      const account = await pool.query("SELECT id FROM users WHERE email = $1", [email]);
+      expect(account.rows).toHaveLength(0);
+    } finally {
+      env.DEMO_USER_EMAIL = oldEmail;
+      await pool.query("DELETE FROM users WHERE email = $1", [email]);
+    }
+  });
+
   it("logs in and uses the returned cookie to retrieve the current user", async () => {
     const email = uniqueEmail();
     try {
@@ -259,6 +280,109 @@ describe("cookie authentication", () => {
       expect(currentUser.status).toBe(401);
       expect(currentUser.body).toMatchObject({ success: false, message: "Authentication required" });
     } finally {
+      await pool.query("DELETE FROM users WHERE email = $1", [email]);
+    }
+  });
+
+  it("creates the demo account once when first-time logins race", async () => {
+    const email = uniqueEmail();
+    const oldEmail = env.DEMO_USER_EMAIL;
+    try {
+      env.DEMO_USER_EMAIL = email;
+      const [first, second] = await Promise.all([
+        request(app).post("/api/auth/demo-login"),
+        request(app).post("/api/auth/demo-login"),
+      ]);
+
+      expect(first.status).toBe(200);
+      expect(second.status).toBe(200);
+      expect(first.body.data).toEqual(second.body.data);
+      expect(tokenCookie(first)).toMatch(/HttpOnly/i);
+      expect(tokenCookie(second)).toMatch(/HttpOnly/i);
+
+      const records = await pool.query("SELECT id, name, email FROM users WHERE email = $1", [email]);
+      expect(records.rows).toHaveLength(1);
+      expect(records.rows[0]).toEqual(first.body.data);
+    } finally {
+      env.DEMO_USER_EMAIL = oldEmail;
+      await pool.query("DELETE FROM users WHERE email = $1", [email]);
+    }
+  });
+
+  it("logs in to an existing demo email without changing its database user", async () => {
+    const email = uniqueEmail();
+    const oldEmail = env.DEMO_USER_EMAIL;
+    try {
+      const existing = await pool.query<{ id: string }>(
+        "INSERT INTO users (name, email, password_hash) VALUES ($1, $2, $3) RETURNING id",
+        ["Existing Demo Record", email, "existing-password-hash"],
+      );
+      env.DEMO_USER_EMAIL = email;
+
+      const response = await request(app).post("/api/auth/demo-login");
+      expect(response.status).toBe(200);
+      expect(response.body.data).toEqual({
+        id: existing.rows[0]!.id,
+        name: "Existing Demo Record",
+        email,
+      });
+      expect(tokenCookie(response)).toMatch(/HttpOnly/i);
+
+      const persisted = await pool.query("SELECT id, name, email, password_hash FROM users WHERE email = $1", [email]);
+      expect(persisted.rows[0]).toMatchObject({
+        id: existing.rows[0]!.id,
+        name: "Existing Demo Record",
+        email,
+        password_hash: "existing-password-hash",
+      });
+    } finally {
+      env.DEMO_USER_EMAIL = oldEmail;
+      await pool.query("DELETE FROM users WHERE email = $1", [email]);
+    }
+  });
+
+  it("rolls back failed demo-account creation and does not issue a cookie", async () => {
+    const oldEmail = env.DEMO_USER_EMAIL;
+    const tooLongEmail = `${"d".repeat(270)}@example.invalid`;
+    try {
+      env.DEMO_USER_EMAIL = tooLongEmail;
+      const response = await request(app).post("/api/auth/demo-login");
+      expect(response.status).toBe(500);
+      expect(tokenCookie(response)).toBeUndefined();
+
+      const persisted = await pool.query("SELECT id FROM users WHERE email = $1", [tooLongEmail]);
+      expect(persisted.rows).toHaveLength(0);
+    } finally {
+      env.DEMO_USER_EMAIL = oldEmail;
+    }
+  });
+
+  it("rejects demo login when no backend demo email is configured", async () => {
+    const oldEmail = env.DEMO_USER_EMAIL;
+    try {
+      env.DEMO_USER_EMAIL = undefined;
+      const response = await request(app).post("/api/auth/demo-login");
+      expect(response.status).toBe(503);
+      expect(tokenCookie(response)).toBeUndefined();
+    } finally {
+      env.DEMO_USER_EMAIL = oldEmail;
+    }
+  });
+
+  it("rate limits repeated public demo-login attempts", async () => {
+    const email = uniqueEmail();
+    const oldEmail = env.DEMO_USER_EMAIL;
+    try {
+      env.DEMO_USER_EMAIL = email;
+      let response;
+      for (let attempt = 0; attempt < 20; attempt += 1) {
+        response = await request(app).post("/api/auth/demo-login");
+        if (response.status === 429) break;
+      }
+      expect(response?.status).toBe(429);
+      expect(response?.headers["retry-after"]).toBeDefined();
+    } finally {
+      env.DEMO_USER_EMAIL = oldEmail;
       await pool.query("DELETE FROM users WHERE email = $1", [email]);
     }
   });

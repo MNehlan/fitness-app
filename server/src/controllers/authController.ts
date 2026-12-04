@@ -1,11 +1,12 @@
 import type { Request, Response } from "express";
-import jwt from "jsonwebtoken";
 import bcrypt from "bcrypt";
+import { randomBytes } from "node:crypto";
 import pool from "../db.js";
 import { env } from "../config/env.js";
 import { loginSchema, registerSchema } from "../schemas/authSchema.js";
 import AppError from "../utils/AppError.js";
 import sendResponse from "../utils/sendResponse.js";
+import setAuthCookie from "../utils/setAuthCookie.js";
 
 const register = async (req: Request, res: Response) => {
   const resultValidation = registerSchema.safeParse(req.body);
@@ -15,6 +16,10 @@ const register = async (req: Request, res: Response) => {
   }
 
   const { name, email, password } = resultValidation.data;
+
+  if (env.DEMO_USER_EMAIL && email === env.DEMO_USER_EMAIL) {
+    throw new AppError("This email already exists", 409);
+  }
 
   const passwordHash = await bcrypt.hash(password, 12);
 
@@ -26,17 +31,7 @@ const register = async (req: Request, res: Response) => {
 
   const user = result.rows[0];
 
-  const token = jwt.sign({ userId: user.id }, env.JWT_SECRET, {
-    expiresIn: "2d",
-  });
-
-  res.cookie("token", token, {
-    httpOnly: true,
-    secure: env.NODE_ENV === "production",
-    sameSite: "lax",
-    maxAge: 2 * 24 * 60 * 60 * 1000,
-    path: "/",
-  });
+  setAuthCookie(res, user.id);
 
   return sendResponse(res, {
     statusCode: 201,
@@ -72,17 +67,7 @@ const login = async (req: Request, res: Response) => {
     throw new AppError("Invalid email or password", 401);
   }
 
-  const token = jwt.sign({ userId: foundUser.id }, env.JWT_SECRET, {
-    expiresIn: "2d",
-  });
-
-  res.cookie("token", token, {
-    httpOnly: true,
-    secure: env.NODE_ENV === "production",
-    sameSite: "lax",
-    maxAge: 2 * 24 * 60 * 60 * 1000,
-    path: "/",
-  });
+  setAuthCookie(res, foundUser.id);
 
   return sendResponse(res, {
     statusCode: 200,
@@ -92,6 +77,71 @@ const login = async (req: Request, res: Response) => {
       email: foundUser.email,
     },
     message: "Login successful",
+  });
+};
+
+const demoLogin = async (_req: Request, res: Response) => {
+  if (!env.DEMO_USER_EMAIL) {
+    throw new AppError("Demo login is unavailable", 503);
+  }
+
+  const client = await pool.connect();
+  let user: { id: string; name: string; email: string };
+  let destroyConnection = false;
+
+  try {
+    await client.query("BEGIN");
+
+    const existing = await client.query<{ id: string; name: string; email: string }>(
+      "SELECT id, name, email FROM users WHERE email = $1",
+      [env.DEMO_USER_EMAIL],
+    );
+
+    if (existing.rows[0]) {
+      user = existing.rows[0];
+    } else {
+      const password = randomBytes(48).toString("base64url");
+      const passwordHash = await bcrypt.hash(password, 12);
+      const inserted = await client.query<{ id: string; name: string; email: string }>(
+        `INSERT INTO users (name, email, password_hash)
+         VALUES ($1, $2, $3)
+         ON CONFLICT (email) DO NOTHING
+         RETURNING id, name, email`,
+        ["Demo User", env.DEMO_USER_EMAIL, passwordHash],
+      );
+
+      if (inserted.rows[0]) {
+        user = inserted.rows[0];
+      } else {
+        // Another first-time request inserted the unique email while this
+        // transaction waited on the conflict. Read its committed record.
+        const concurrent = await client.query<{ id: string; name: string; email: string }>(
+          "SELECT id, name, email FROM users WHERE email = $1",
+          [env.DEMO_USER_EMAIL],
+        );
+        if (!concurrent.rows[0]) throw new Error("Demo account insert conflict was not readable");
+        user = concurrent.rows[0];
+      }
+    }
+
+    await client.query("COMMIT");
+  } catch (error) {
+    try {
+      await client.query("ROLLBACK");
+    } catch (rollbackError) {
+      destroyConnection = true;
+      console.error("Demo login transaction rollback failed", rollbackError);
+    }
+    throw error;
+  } finally {
+    client.release(destroyConnection);
+  }
+
+  setAuthCookie(res, user.id);
+  return sendResponse(res, {
+    statusCode: 200,
+    data: user,
+    message: "Demo login successful",
   });
 };
 
@@ -128,4 +178,4 @@ const getCurrentUser = async (req: Request, res: Response) => {
   });
 };
 
-export { register, login, logout, getCurrentUser };
+export { register, login, demoLogin, logout, getCurrentUser };

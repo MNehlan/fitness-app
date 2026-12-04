@@ -5,7 +5,7 @@ import type { LoginCredentials } from "../types/auth";
 import { getApiErrorMessage, getApiFieldErrors } from "../utils/apiErrors";
 
 const Login = () => {
-  const { login } = useAuth();
+  const { login, demoLogin } = useAuth();
 
   const navigate = useNavigate();
   const location = useLocation();
@@ -19,6 +19,13 @@ const Login = () => {
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [submitting, setSubmitting] = useState(false);
 
+  function redirectAfterLogin() {
+    const from = location.state?.from;
+    navigate(from
+      ? { pathname: from.pathname, search: from.search, hash: from.hash }
+      : "/", { replace: true });
+  }
+
   async function handleLogin(e: React.SubmitEvent<HTMLFormElement>) {
     e.preventDefault();
 
@@ -29,10 +36,7 @@ const Login = () => {
 
       await login(loginData);
 
-      const from = location.state?.from;
-      navigate(from
-        ? { pathname: from.pathname, search: from.search, hash: from.hash }
-        : "/", { replace: true });
+      redirectAfterLogin();
     } catch (requestError) {
       const apiErrors = getApiFieldErrors(requestError);
       const recognized = apiErrors.filter(({ field }) => field === "email" || field === "password");
@@ -43,6 +47,21 @@ const Login = () => {
           : apiErrors.find(({ field }) => !field || !["email", "password"].includes(field))?.message ??
             getApiErrorMessage(requestError, "Invalid email or password. Please try again."),
       );
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  async function handleDemoLogin() {
+    if (submitting) return;
+    try {
+      setError(null);
+      setFieldErrors({});
+      setSubmitting(true);
+      await demoLogin();
+      redirectAfterLogin();
+    } catch (requestError) {
+      setError(getApiErrorMessage(requestError, "Unable to start a demo session. Please try again."));
     } finally {
       setSubmitting(false);
     }
@@ -134,6 +153,21 @@ const Login = () => {
             {submitting ? "Logging in..." : "Login"}
           </button>
         </form>
+
+        <div className="my-5 flex items-center gap-3 text-xs text-text-secondary" aria-hidden="true">
+          <span className="h-px flex-1 bg-border" />
+          <span>or</span>
+          <span className="h-px flex-1 bg-border" />
+        </div>
+
+        <button
+          type="button"
+          onClick={() => void handleDemoLogin()}
+          disabled={submitting}
+          className="w-full rounded-md border border-border bg-surface px-4 py-2.5 text-sm font-medium text-text transition hover:bg-background focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-60"
+        >
+          {submitting ? "Starting demo..." : "Continue as Demo User"}
+        </button>
 
         <p className="mt-6 text-center text-sm text-text-secondary">
           New here?{" "}

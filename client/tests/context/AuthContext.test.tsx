@@ -36,6 +36,7 @@ function TestConsumer() {
       <output aria-label="loading">{String(auth.loading)}</output>
       <output aria-label="error">{auth.error ?? 'null'}</output>
       <button onClick={() => void auth.login(credentials)}>Login</button>
+      <button onClick={() => void auth.demoLogin()}>Demo login</button>
       <button onClick={() => void auth.register(registration)}>Register</button>
       <button onClick={() => void auth.logout()}>Logout</button>
     </section>
@@ -167,6 +168,18 @@ describe('AuthProvider', () => {
 
     await waitFor(() => expect(screen.getByLabelText('user')).toHaveTextContent(JSON.stringify(user)));
     expect(apiPost).toHaveBeenCalledWith('/auth/register', registration);
+  });
+
+  it('stores the user returned by demo login through shared auth state', async () => {
+    apiGet.mockResolvedValue(response(null));
+    apiPost.mockResolvedValue(response(user));
+    const userEventInstance = userEvent.setup();
+    renderAuth();
+    await waitFor(() => expect(screen.getByLabelText('loading')).toHaveTextContent('false'));
+    await userEventInstance.click(screen.getByRole('button', { name: 'Demo login' }));
+
+    await waitFor(() => expect(screen.getByLabelText('user')).toHaveTextContent(JSON.stringify(user)));
+    expect(apiPost).toHaveBeenCalledWith('/auth/demo-login');
   });
 
   it('logs out, clears the user, and clears the error', async () => {

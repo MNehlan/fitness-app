@@ -119,6 +119,38 @@ describe('Login and Register pages', () => {
     ));
   });
 
+  it('logs in as demo and restores the requested pathname, query, and hash', async () => {
+    apiPost.mockResolvedValue(response(authenticatedUser));
+    renderPage('login', {
+      pathname: '/login',
+      state: { from: { pathname: '/workouts/42', search: '?week=2', hash: '#today' } },
+    });
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Continue as Demo User' }));
+
+    await waitFor(() => expect(screen.getByLabelText('location')).toHaveTextContent(
+      JSON.stringify({ pathname: '/workouts/42', search: '?week=2', hash: '#today' }),
+    ));
+    expect(apiPost).toHaveBeenCalledTimes(1);
+    expect(apiPost).toHaveBeenCalledWith('/auth/demo-login');
+  });
+
+  it('disables duplicate demo submissions and shows an error on failure', async () => {
+    let rejectPost!: (error: unknown) => void;
+    apiPost.mockReturnValue(new Promise((_resolve, reject) => { rejectPost = reject; }));
+    renderPage('login');
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Continue as Demo User' }));
+    const pendingButton = screen.getByRole('button', { name: 'Starting demo...' });
+    expect(pendingButton).toBeDisabled();
+    await user.click(pendingButton);
+    expect(apiPost).toHaveBeenCalledTimes(1);
+
+    await act(async () => rejectPost(apiError(503, { message: 'Demo login is unavailable' })));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Unable to start a demo session. Please try again.');
+    expect(screen.getByRole('button', { name: 'Continue as Demo User' })).toBeEnabled();
+  });
+
   it('registers with the entered form data and navigates to the default destination', async () => {
     apiPost.mockResolvedValue(response(authenticatedUser));
     renderPage('register');
