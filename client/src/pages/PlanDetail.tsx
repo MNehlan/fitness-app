@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import axios from "axios";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import api from "../api/api";
+import { copyPlan } from "../api/plans";
+import useAuth from "../context/useAuth";
 import PlanEditForm from "../components/PlanEditForm";
 import { useToast } from "../components/toast/useToast";
 import type {
@@ -21,12 +23,16 @@ type ScheduleEditor = {
 
 const PlanDetail = () => {
   const { id } = useParams<{ id: string }>();
+  const { user, loading: authLoading } = useAuth();
+  const location = useLocation();
   const navigate = useNavigate();
   const toast = useToast();
   const [editing, setEditing] = useState(false);
   const [updating, setUpdating] = useState(false);
   const updatingRef = useRef(false);
   const [deleting, setDeleting] = useState(false);
+  const [copying, setCopying] = useState(false);
+  const copyingRef = useRef(false);
   const deletingRef = useRef(false);
   const [schedulePending, setSchedulePending] = useState(false);
   const schedulePendingRef = useRef(false);
@@ -207,6 +213,23 @@ const PlanDetail = () => {
     } finally {
       deletingRef.current = false;
       setDeleting(false);
+    }
+  };
+
+  const handleCopyPlan = async () => {
+    if (!id || !user || plan?.is_owner !== false || copyingRef.current) return;
+    copyingRef.current = true;
+    setCopying(true);
+    try {
+      const response = await copyPlan(id);
+      toast.success("Plan copied successfully.");
+      navigate(`/plans/${response.data.data.id}`);
+    } catch (error) {
+      console.error("Failed to copy plan", error);
+      toast.error(getApiErrorMessage(error, "Failed to copy plan. Please try again."));
+    } finally {
+      copyingRef.current = false;
+      setCopying(false);
     }
   };
 
@@ -427,6 +450,23 @@ const PlanDetail = () => {
                 </button>
               </div>
             )}
+            {plan.is_owner === false && !authLoading && (user ? (
+              <button
+                type="button"
+                onClick={() => void handleCopyPlan()}
+                disabled={copying}
+                className="rounded-md border border-primary px-4 py-2 text-sm font-medium text-primary transition hover:bg-primary/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                {copying ? "Copying..." : "Copy to my plans"}
+              </button>
+            ) : (
+              <div className="space-y-1 text-sm">
+                <p className="text-text-secondary">Log in to copy this plan.</p>
+                <Link to="/login" state={{ from: location }} className="font-medium text-primary hover:underline">
+                  Log in to copy
+                </Link>
+              </div>
+            ))}
           </div>
           {deleteError && (
             <p role="alert" className="mt-4 rounded-md bg-error/10 px-3 py-2 text-sm text-error">

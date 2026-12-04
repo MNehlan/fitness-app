@@ -28,6 +28,18 @@ const createWorkoutSchema = workoutSchema.extend({
         ),
 });
 
+const replaceWorkoutSchema = workoutSchema.extend({
+    exercises: z
+        .array(workoutExerciseSchema)
+        .min(1)
+        .refine(
+            (exercises) =>
+                new Set(exercises.map((exercise) => exercise.exerciseId))
+                    .size === exercises.length,
+            { message: "Duplicate exercises are not allowed" },
+        ),
+});
+
 const updateWorkoutSchema = workoutSchema
     .partial()
     .refine((data) => Object.keys(data).length > 0, {
@@ -84,6 +96,7 @@ export {
     workoutExerciseSchema,
     workoutSchema,
     createWorkoutSchema,
+    replaceWorkoutSchema,
     updateWorkoutSchema,
     workoutIdParamSchema,
     updateWorkoutExerciseSetsSchema,

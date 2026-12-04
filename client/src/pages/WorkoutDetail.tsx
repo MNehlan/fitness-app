@@ -1,24 +1,100 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import axios from 'axios';
-import api from '../api/api';
-import type { WorkoutDetailResponse } from '../types/workout';
-import { getApiErrorMessage } from '../utils/apiErrors';
+import api, { replaceWorkout } from '../api/api';
+import WorkoutBuilder from '../components/WorkoutBuilder';
+import { useToast } from '../components/toast/useToast';
+import type { Exercise } from '../types/exercise';
+import type { ReplaceWorkoutRequest, WorkoutDetailResponse, WorkoutExerciseInput } from '../types/workout';
+import { getApiErrorMessage, getApiFieldErrors } from '../utils/apiErrors';
 
 
 const WorkoutDetail = () => {
   const { id } = useParams<{ id: string }>();
+  const toast = useToast();
     
   const [workoutResult, setWorkoutResult] = useState<{
     id: string;
     workout: WorkoutDetailResponse;
   } | null>(null);
   const [fetchErrorResult, setFetchErrorResult] = useState<{ id: string; message: string } | null>(null);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editLoading, setEditLoading] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const editLoadingRef = useRef(false);
+  const savingRef = useRef(false);
+  const [availableExercises, setAvailableExercises] = useState<Exercise[]>([]);
+  const [editError, setEditError] = useState<string | null>(null);
+  const [editFieldErrors, setEditFieldErrors] = useState<Record<string, string>>({});
   const workout = id && workoutResult?.id === id ? workoutResult.workout : null;
+  const editing = Boolean(workout && editingId === workout.id);
   const fetchError = id && fetchErrorResult?.id === id
     ? fetchErrorResult.message
     : !id ? 'Workout ID is missing.' : null;
   const loading = Boolean(id) && !workout && !fetchError;
+
+  const startEditing = async () => {
+    if (!workout?.is_owner || editLoadingRef.current || savingRef.current || !id) return;
+    const workoutId = id;
+    editLoadingRef.current = true;
+    setEditLoading(true);
+    setEditError(null);
+    setEditFieldErrors({});
+    try {
+      const { data } = await api.get<{ data: Exercise[] }>('/exercises');
+      setAvailableExercises(data.data);
+      setEditingId(workoutId);
+    } catch (error) {
+      toast.error(getApiErrorMessage(error, 'Failed to load exercises. Please try again.'));
+    } finally {
+      editLoadingRef.current = false;
+      setEditLoading(false);
+    }
+  };
+
+  const cancelEditing = () => {
+    if (savingRef.current) return;
+    setEditingId(null);
+    setEditError(null);
+    setEditFieldErrors({});
+  };
+
+  const saveWorkout = async (payload: { name: string; difficulty: 'easy' | 'medium' | 'hard'; exercises: WorkoutExerciseInput[] }): Promise<boolean> => {
+    if (!id || !workout?.is_owner || savingRef.current) return false;
+    savingRef.current = true;
+    setSaving(true);
+    setEditError(null);
+    setEditFieldErrors({});
+    try {
+      const request: ReplaceWorkoutRequest = {
+        name: payload.name,
+        difficulty: payload.difficulty,
+        exercises: payload.exercises.map(({ exerciseId, sets }) => ({
+          exerciseId,
+          sets: sets.map(({ reps, weight }) => ({ reps, weight: weight ?? null })),
+        })),
+      };
+      const { data } = await replaceWorkout(id, request);
+      setWorkoutResult({ id, workout: data.data });
+      setEditingId(null);
+      toast.success('Workout updated successfully.');
+      return true;
+    } catch (error) {
+      const apiErrors = getApiFieldErrors(error);
+      const mappedErrors = Object.fromEntries(apiErrors
+        .filter(({ field }) => field === 'name' || field === 'difficulty' || /^exercises\.\d+\.sets\.\d+\.(reps|weight)$/.test(field))
+        .map(({ field, message }) => [field, message]));
+      setEditFieldErrors(mappedErrors);
+      const formError = apiErrors.find(({ field }) => !field || !Object.hasOwn(mappedErrors, field));
+      setEditError(formError?.message ?? (Object.keys(mappedErrors).length
+        ? null
+        : getApiErrorMessage(error, 'Failed to update workout. Please try again.')));
+      return false;
+    } finally {
+      savingRef.current = false;
+      setSaving(false);
+    }
+  };
 
   useEffect(() => {
     let active = true;
@@ -102,9 +178,49 @@ const WorkoutDetail = () => {
             Created on {new Date(workout.created_at).toLocaleDateString()}
           </p>
         </div>
+        {workout.is_owner && !editing && (
+          <button type="button" onClick={startEditing} disabled={editLoading} className="rounded-md bg-primary px-4 py-2.5 text-sm font-medium text-white disabled:cursor-not-allowed disabled:opacity-60">
+            {editLoading ? 'Loading exercises...' : 'Edit workout'}
+          </button>
+        )}
       </header>
 
-      <section aria-labelledby="workout-exercises-heading" className="space-y-4">
+      {editing && workout.is_owner && (
+        <WorkoutBuilder
+          key={`edit-${workout.id}`}
+          availableExercises={availableExercises}
+          initialValues={{
+            name: workout.name,
+            difficulty: workout.difficulty,
+            exercises: workout.exercises.map((exercise) => ({
+              exerciseId: exercise.id,
+              exerciseName: availableExercises.find((item) => item.id === exercise.id)?.name ?? exercise.name,
+              sets: exercise.sets.map(({ reps, weight }) => ({ reps, weight: weight === null ? null : Number(weight) })),
+            })),
+          }}
+          onSubmit={saveWorkout}
+          error={editError}
+          fieldErrors={editFieldErrors}
+          onClearFieldError={(field) => {
+            setEditFieldErrors((previous) => { const next = { ...previous }; delete next[field]; return next; });
+            setEditError(null);
+          }}
+          onClearIndexedFieldErrors={() => {
+            setEditFieldErrors((previous) => Object.fromEntries(
+              Object.entries(previous).filter(([field]) => !/^exercises\.\d+\.sets\.\d+\.(reps|weight)$/.test(field)),
+            ));
+            setEditError(null);
+          }}
+          loading={editLoading || saving}
+          loadingLabel="Saving workout..."
+          submitLabel="Save workout"
+          title="Edit workout"
+          description="Update the workout details, exercises, order, and planned sets."
+          onCancel={cancelEditing}
+        />
+      )}
+
+      {!editing && <section aria-labelledby="workout-exercises-heading" className="space-y-4">
         <h2 id="workout-exercises-heading" className="text-xl font-semibold text-text">
           Exercises & Planned Sets ({workout.exercises.length})
         </h2>
@@ -160,7 +276,7 @@ const WorkoutDetail = () => {
             ))}
           </div>
         )}
-      </section>
+      </section>}
     </div>
   );
 };

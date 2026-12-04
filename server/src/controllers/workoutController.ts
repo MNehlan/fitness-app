@@ -9,6 +9,7 @@ import {
     workoutExerciseSetsParamSchema,
     workoutIdParamSchema,
     reorderWorkoutExercisesSchema,
+    replaceWorkoutSchema,
 } from "../schemas/workoutSchema.js";
 import AppError from "../utils/AppError.js";
 import sendResponse from "../utils/sendResponse.js";
@@ -22,6 +23,7 @@ import {
     syncWorkoutExerciseSets,
     deleteWorkoutExercises,
     reorderWorkoutExercises,
+    replaceWorkout,
 } from "../services/workoutService.js";
 
 const createWorkout = async (req: Request, res: Response) => {
@@ -369,37 +371,57 @@ const updateWorkout = async (req: Request, res: Response) => {
     const { data } = bodyResult;
     const userId = req.user!.id;
 
-    const fields: string[] = [];
-    const values: unknown[] = [];
+    const client = await pool.connect();
+    let updated: CreatedWorkout;
+    try {
+        await client.query("BEGIN");
+        const locked = await client.query(
+            `SELECT id FROM workouts WHERE id = $1 AND user_id = $2 FOR UPDATE`,
+            [id, userId],
+        );
+        if (locked.rows.length === 0) throw new AppError("Workout not found", 404);
 
-    Object.entries(data).forEach(([key, value]) => {
-        const placeholder = values.length + 1;
-        fields.push(`${key} = $${placeholder}`);
-        values.push(value);
-    });
-
-    const idPlaceholder = values.length + 1;
-    values.push(id);
-
-    const userIdPlaceholder = values.length + 1;
-    values.push(userId);
-
-    const query = `
-    UPDATE workouts
-    SET ${fields.join(", ")}, updated_at = now()
-    WHERE id = $${idPlaceholder} AND user_id = $${userIdPlaceholder}
-    RETURNING id, name, difficulty, created_at, updated_at
-  `;
-
-    const result = await pool.query(query, values);
-
-    if (result.rows.length === 0) {
-        throw new AppError("Workout not found", 404);
+        const fields: string[] = [];
+        const values: unknown[] = [];
+        Object.entries(data).forEach(([key, value]) => {
+            fields.push(`${key} = $${values.length + 1}`);
+            values.push(value);
+        });
+        values.push(id, userId);
+        const result = await client.query<CreatedWorkout>(
+            `UPDATE workouts SET ${fields.join(", ")}, updated_at = now() WHERE id = $${values.length - 1} AND user_id = $${values.length} RETURNING id, name, difficulty, created_at, updated_at`,
+            values,
+        );
+        updated = result.rows[0]!;
+        await client.query("COMMIT");
+    } catch (error) {
+        try { await client.query("ROLLBACK"); } catch (rollbackError) { console.error("Transaction rollback failed:", rollbackError); }
+        throw error;
+    } finally {
+        client.release();
     }
 
     return sendResponse(res, {
         statusCode: 200,
-        data: result.rows[0],
+        data: updated,
+        message: "Workout updated successfully",
+    });
+};
+
+const replaceWorkoutState = async (req: Request, res: Response) => {
+    const paramResult = workoutIdParamSchema.safeParse(req.params);
+    if (!paramResult.success) throw paramResult.error;
+    const bodyResult = replaceWorkoutSchema.safeParse(req.body);
+    if (!bodyResult.success) throw bodyResult.error;
+
+    const data = await replaceWorkout({
+        workoutId: paramResult.data.id,
+        userId: req.user!.id,
+        workout: bodyResult.data,
+    });
+    return sendResponse(res, {
+        statusCode: 200,
+        data,
         message: "Workout updated successfully",
     });
 };
@@ -757,6 +779,7 @@ export {
     getAllWorkouts,
     getWorkoutById,
     updateWorkout,
+    replaceWorkoutState,
     deleteWorkout,
     updateWorkoutExerciseSets,
     removeExercisesFromWorkout,

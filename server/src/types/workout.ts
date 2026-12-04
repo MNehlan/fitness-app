@@ -70,6 +70,17 @@ interface WorkoutSetInput {
     weight?: number | null;
 }
 
+interface ReplaceWorkoutExerciseInput {
+    exerciseId: string;
+    sets: Array<{ reps: number; weight?: number | null }>;
+}
+
+interface ReplaceWorkoutInput {
+    name: string;
+    difficulty: "easy" | "medium" | "hard";
+    exercises: ReplaceWorkoutExerciseInput[];
+}
+
 export type {
     CreatedWorkout,
     WorkoutSummary,
@@ -78,5 +89,6 @@ export type {
     WorkoutExerciseResponse,
     WorkoutDetailResponse,
     WorkoutDayResponse,
-    WorkoutSetInput
+    WorkoutSetInput,
+    ReplaceWorkoutInput
 };

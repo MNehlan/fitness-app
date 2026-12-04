@@ -84,6 +84,32 @@ describe('WorkoutBuilder', () => {
     expect(screen.queryByText('Selected Exercises & Sets')).not.toBeInTheDocument();
   });
 
+  it('prefills edit values and keeps existing exercises unavailable for duplicate selection', () => {
+    render(
+      <WorkoutBuilder
+        availableExercises={exercises}
+        initialValues={{
+          name: 'Prefilled workout',
+          difficulty: 'hard',
+          exercises: [{ exerciseId: 'exercise-squat', exerciseName: 'Squat', sets: [{ reps: 7, weight: 25 }] }],
+        }}
+        onSubmit={vi.fn().mockResolvedValue(false)}
+        error={null}
+        fieldErrors={{}}
+        onClearFieldError={vi.fn()}
+        onClearIndexedFieldErrors={vi.fn()}
+        loading={false}
+      />,
+    );
+
+    expect(screen.getByRole('textbox', { name: /Name/ })).toHaveValue('Prefilled workout');
+    expect(screen.getByRole('combobox', { name: 'Difficulty' })).toHaveValue('hard');
+    expect(screen.getByRole('heading', { name: 'Squat' })).toBeInTheDocument();
+    expect(screen.getByRole('spinbutton', { name: 'Set 1 reps for Squat' })).toHaveValue(7);
+    expect(screen.getByRole('spinbutton', { name: 'Set 1 weight for Squat' })).toHaveValue(25);
+    expect(screen.queryByRole('option', { name: 'Squat' })).not.toBeInTheDocument();
+  });
+
   it('adds an exercise once with its default set and removes it from available choices', async () => {
     const user = userEvent.setup();
     const onClearIndexedFieldErrors = vi.fn();

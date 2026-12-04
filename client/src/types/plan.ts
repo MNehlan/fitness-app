@@ -13,6 +13,14 @@ export interface CreatedPlan {
   duration_days: number;
 }
 
+export interface CopiedPlan {
+  id: string;
+  name: string;
+  description: string | null;
+  duration_days: number;
+  source_plan_id: string | null;
+}
+
 export interface UpdatePlanRequest {
   name: string;
   description: string;

@@ -1,6 +1,6 @@
 import pool from "../db.js";
 import AppError from "../utils/AppError.js";
-import type { WorkoutSetInput, WorkoutSetResponse } from "../types/workout.js";
+import type { ReplaceWorkoutInput, WorkoutDetailResponse, WorkoutDetailRow, WorkoutSetInput, WorkoutSetResponse } from "../types/workout.js";
 
 interface SyncWorkoutExerciseSetsParams {
     workoutId: string;
@@ -37,6 +37,130 @@ interface ReorderWorkoutExercisesParams {
     userId: string;
     workoutExerciseIds: string[];
 }
+
+const replaceWorkout = async ({
+    workoutId,
+    userId,
+    workout,
+}: {
+    workoutId: string;
+    userId: string;
+    workout: ReplaceWorkoutInput;
+}): Promise<WorkoutDetailResponse> => {
+    const client = await pool.connect();
+
+    try {
+        await client.query("BEGIN");
+
+        const ownedWorkout = await client.query(
+            `SELECT id FROM workouts WHERE id = $1 AND user_id = $2 FOR UPDATE`,
+            [workoutId, userId],
+        );
+        if (ownedWorkout.rows.length === 0) {
+            throw new AppError("Workout not found", 404);
+        }
+
+        const exerciseIds = workout.exercises.map((exercise) => exercise.exerciseId);
+        const accessibleExercises = await client.query(
+            `SELECT id FROM exercises WHERE id = ANY($1::uuid[]) AND (user_id IS NULL OR user_id = $2)`,
+            [exerciseIds, userId],
+        );
+        if (accessibleExercises.rows.length !== exerciseIds.length) {
+            throw new AppError("One or more exercises not found", 404);
+        }
+
+        await client.query(
+            `UPDATE workouts SET name = $1, difficulty = $2, updated_at = now() WHERE id = $3 AND user_id = $4`,
+            [workout.name, workout.difficulty, workoutId, userId],
+        );
+        await client.query(`DELETE FROM workout_exercises WHERE workout_id = $1`, [workoutId]);
+
+        const associationValues: unknown[] = [];
+        const associationPlaceholders = workout.exercises.map((exercise, index) => {
+            const offset = index * 3;
+            associationValues.push(workoutId, exercise.exerciseId, index + 1);
+            return `($${offset + 1}, $${offset + 2}, $${offset + 3})`;
+        });
+        const associations = await client.query<{ id: string; exercise_id: string }>(
+            `INSERT INTO workout_exercises (workout_id, exercise_id, position) VALUES ${associationPlaceholders.join(", ")} RETURNING id, exercise_id`,
+            associationValues,
+        );
+        const associationByExercise = new Map(associations.rows.map((row) => [row.exercise_id, row.id]));
+
+        const setValues: unknown[] = [];
+        const setPlaceholders: string[] = [];
+        for (const exercise of workout.exercises) {
+            const associationId = associationByExercise.get(exercise.exerciseId);
+            if (!associationId) throw new Error("Workout exercise ID not found");
+            for (const [index, set] of exercise.sets.entries()) {
+                const offset = setValues.length;
+                setValues.push(associationId, index + 1, set.reps, set.weight ?? null);
+                setPlaceholders.push(`($${offset + 1}, $${offset + 2}, $${offset + 3}, $${offset + 4})`);
+            }
+        }
+        await client.query(
+            `INSERT INTO workout_sets (workout_exercise_id, set_number, reps, weight) VALUES ${setPlaceholders.join(", ")}`,
+            setValues,
+        );
+
+        const detailResult = await client.query<WorkoutDetailRow>(
+            `SELECT w.id AS workout_id, w.name AS workout_name, w.difficulty, w.created_at, w.updated_at,
+                    TRUE AS is_owner, we.id AS workout_exercise_id, we.exercise_id, we.position,
+                    e.name AS exercise_name, e.description AS exercise_description,
+                    ws.id AS set_id, ws.set_number, ws.reps, ws.weight
+             FROM workouts w
+             LEFT JOIN workout_exercises we ON we.workout_id = w.id
+             LEFT JOIN exercises e ON e.id = we.exercise_id
+             LEFT JOIN workout_sets ws ON ws.workout_exercise_id = we.id
+             WHERE w.id = $1 AND w.user_id = $2
+             ORDER BY we.position, ws.set_number`,
+            [workoutId, userId],
+        );
+        const first = detailResult.rows[0];
+        if (!first) throw new AppError("Workout not found", 404);
+        const result: WorkoutDetailResponse = {
+            id: first.workout_id,
+            name: first.workout_name,
+            difficulty: first.difficulty,
+            created_at: first.created_at,
+            updated_at: first.updated_at,
+            is_owner: true,
+            exercises: [],
+        };
+        for (const row of detailResult.rows) {
+            if (!row.workout_exercise_id) continue;
+            let exercise = result.exercises.find((item) => item.workoutExerciseId === row.workout_exercise_id);
+            if (!exercise) {
+                if (!row.exercise_id || !row.exercise_name || row.position === null) throw new Error("Invalid workout exercise data");
+                exercise = {
+                    workoutExerciseId: row.workout_exercise_id,
+                    id: row.exercise_id,
+                    name: row.exercise_name,
+                    description: row.exercise_description,
+                    position: row.position,
+                    sets: [],
+                };
+                result.exercises.push(exercise);
+            }
+            if (row.set_id) {
+                if (row.set_number === null || row.reps === null) throw new Error("Invalid workout set data");
+                exercise.sets.push({ id: row.set_id, set_number: row.set_number, reps: row.reps, weight: row.weight });
+            }
+        }
+
+        await client.query("COMMIT");
+        return result;
+    } catch (error) {
+        try {
+            await client.query("ROLLBACK");
+        } catch (rollbackError) {
+            console.error("Transaction rollback failed:", rollbackError);
+        }
+        throw error;
+    } finally {
+        client.release();
+    }
+};
 
 const syncWorkoutExerciseSets = async ({
     workoutId,
@@ -559,6 +683,7 @@ const reorderWorkoutExercises = async ({
 };
 
 export {
+    replaceWorkout,
     syncWorkoutExerciseSets,
     deleteWorkoutExercises,
     reorderWorkoutExercises,

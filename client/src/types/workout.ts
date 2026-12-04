@@ -37,6 +37,15 @@ export interface CreateWorkoutPayload {
   exercises: WorkoutExerciseInput[];
 }
 
+export interface ReplaceWorkoutRequest {
+  name: string;
+  difficulty: Difficulty;
+  exercises: Array<{
+    exerciseId: string;
+    sets: Array<{ reps: number; weight: number | null }>;
+  }>;
+}
+
 export interface WorkoutSetResponse {
   id: string;
   set_number: number;

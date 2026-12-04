@@ -13,6 +13,7 @@ import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import PlanDetail from "../../src/pages/PlanDetail";
 import { ToastProvider } from "../../src/components/toast/ToastProvider";
+import { AuthContext } from "../../src/context/useAuth";
 
 const { apiGet, apiPost, apiPatch, apiDelete } = vi.hoisted(() => ({
   apiGet: vi.fn(),
@@ -111,13 +112,15 @@ function deferred<T>() {
 }
 function LocationProbe() {
   const location = useLocation();
-  return <output aria-label="location">{location.pathname}</output>;
+  return <output aria-label="location">{JSON.stringify({ pathname: location.pathname, search: location.search, hash: location.hash, state: location.state })}</output>;
 }
-function renderDetail() {
+function renderDetail(options: { owner?: boolean; user?: boolean; entry?: string } = {}) {
   return render(
-    <MemoryRouter initialEntries={[`/plans/${uuid}`]}>
+    <MemoryRouter initialEntries={[options.entry ?? `/plans/${uuid}`]}>
       <ToastProvider>
+       <AuthContext.Provider value={{ user: options.user === false ? null : { id: "user-1", name: "Avery", email: "a@example.com" }, loading: false, error: null, login: vi.fn(), logout: vi.fn(), register: vi.fn() }}>
         <Routes>
+          <Route path="/plans/returned-copy-id" element={<><h1>Copied plan destination</h1><LocationProbe /></>} />
           <Route
             path="/plans/:id"
             element={
@@ -136,11 +139,13 @@ function renderDetail() {
               </>
             }
           />
+          <Route path="/login" element={<><h1>Login destination</h1><LocationProbe /></>} />
           <Route
             path="/plans/:id/days/:dayNumber"
             element={<h1>Day destination</h1>}
           />
         </Routes>
+       </AuthContext.Provider>
       </ToastProvider>
     </MemoryRouter>,
   );
@@ -150,7 +155,7 @@ describe("PlanDetail page", () => {
   beforeEach(() => {
     vi.resetAllMocks();
     apiGet.mockImplementation((url: string) =>
-      Promise.resolve(response(url === "/workouts" ? [availableWorkout] : plan)),
+      Promise.resolve(response(url === "/workouts" ? [availableWorkout] : { ...plan, is_owner: true })),
     );
     apiPost.mockResolvedValue(response([scheduledRow]));
     apiPatch.mockResolvedValue(
@@ -369,6 +374,7 @@ describe("PlanDetail page", () => {
     await screen.findByRole("heading", { name: "Strength plan" });
     expect(screen.getByRole("button", { name: "Edit" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Delete" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Copy to my plans" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Schedule workout" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Move workout" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Remove from plan" })).toBeInTheDocument();
@@ -387,6 +393,48 @@ describe("PlanDetail page", () => {
     expect(screen.queryByRole("button", { name: "Move workout" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Remove from plan" })).not.toBeInTheDocument();
     expect(apiGet.mock.calls.some(([url]) => url === "/workouts")).toBe(false);
+  });
+  it("copies a shared plan once, reports success, and navigates to the returned copy ID", async () => {
+    const copied = { id: "returned-copy-id", name: plan.name, description: plan.description, duration_days: 2, source_plan_id: uuid };
+    apiGet.mockImplementation((url: string) => Promise.resolve(response(url === "/workouts" ? [] : { ...plan, is_owner: false })));
+    apiPost.mockResolvedValue(response(copied));
+    renderDetail({ owner: false });
+    const button = await screen.findByRole("button", { name: "Copy to my plans" });
+    await userEvent.setup().click(button);
+    expect(apiPost).toHaveBeenCalledExactlyOnceWith(`/plans/${uuid}/copy`);
+    expect(await screen.findByRole("heading", { name: "Copied plan destination" })).toBeInTheDocument();
+    expect(screen.getByLabelText("location")).toHaveTextContent("/plans/returned-copy-id");
+    expect(await within(screen.getByRole("region", { name: "Notifications" })).findByText("Plan copied successfully.")).toBeInTheDocument();
+  });
+  it("prevents duplicate copy submissions while pending", async () => {
+    const request = deferred<ReturnType<typeof response>>();
+    apiGet.mockImplementation((url: string) => Promise.resolve(response(url === "/workouts" ? [] : { ...plan, is_owner: false })));
+    apiPost.mockReturnValue(request.promise);
+    renderDetail({ owner: false });
+    const button = await screen.findByRole("button", { name: "Copy to my plans" });
+    const user = userEvent.setup();
+    await user.click(button);
+    await user.click(screen.getByRole("button", { name: "Copying..." }));
+    expect(apiPost).toHaveBeenCalledExactlyOnceWith(`/plans/${uuid}/copy`);
+    request.resolve(response({ id: "copy-id" }));
+  });
+  it("prompts anonymous users to log in and preserves the plan location", async () => {
+    apiGet.mockImplementation((url: string) => Promise.resolve(response(url === "/workouts" ? [] : { ...plan, is_owner: false })));
+    renderDetail({ owner: false, user: false, entry: `/plans/${uuid}?view=shared#schedule` });
+    const login = await screen.findByRole("link", { name: "Log in to copy" });
+    await userEvent.setup().click(login);
+    expect(screen.getByRole("heading", { name: "Login destination" })).toBeInTheDocument();
+    expect(screen.getByLabelText("location")).toHaveTextContent(`"pathname":"/plans/${uuid}","search":"?view=shared","hash":"#schedule"`);
+    expect(screen.queryByRole("button", { name: /Copy to my plans/ })).not.toBeInTheDocument();
+  });
+  it("shows API copy errors and stays on the source plan", async () => {
+    apiGet.mockImplementation((url: string) => Promise.resolve(response(url === "/workouts" ? [] : { ...plan, is_owner: false })));
+    apiPost.mockRejectedValue(apiError(500, { message: "Copy failed" }));
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    renderDetail({ owner: false });
+    await userEvent.setup().click(await screen.findByRole("button", { name: "Copy to my plans" }));
+    expect(await within(screen.getByRole("region", { name: "Notifications" })).findByText("Failed to copy plan. Please try again.")).toBeInTheDocument();
+    expect(screen.getByLabelText("location")).toHaveTextContent(planUrl);
   });
   it("submits the update payload, refreshes displayed plan and schedule, and shows success", async () => {
     const refreshed = {

@@ -1,14 +1,17 @@
 import { AxiosError, AxiosHeaders } from 'axios';
-import { act, cleanup, render, screen, within } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import '@testing-library/jest-dom/vitest';
+import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes, useNavigate } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import WorkoutDetail from '../../src/pages/WorkoutDetail';
+import { ToastProvider } from '../../src/components/toast/ToastProvider';
 
-const { apiGet } = vi.hoisted(() => ({ apiGet: vi.fn() }));
+const { apiGet, apiPut } = vi.hoisted(() => ({ apiGet: vi.fn(), apiPut: vi.fn() }));
 
 vi.mock('../../src/api/api.ts', () => ({
   default: { get: apiGet },
+  replaceWorkout: apiPut,
 }));
 
 const workout = {
@@ -40,6 +43,10 @@ const workout = {
     },
   ],
 };
+const exerciseLibrary = [
+  { id: 'exercise-1', name: 'Squat', description: 'A lower-body exercise.', created_at: '', updated_at: '', is_owner: true },
+  { id: 'exercise-2', name: 'Push-up', description: null, created_at: '', updated_at: '', is_owner: false },
+];
 
 function response(data: unknown) {
   return { data: { data } };
@@ -77,22 +84,131 @@ function NavigationControls() {
 
 function renderWorkoutDetail(initialEntry = '/workouts/workout-1') {
   return render(
-    <MemoryRouter initialEntries={[initialEntry]}>
-      <Routes>
-        <Route
-          path="/workouts/:id"
-          element={<><WorkoutDetail /><NavigationControls /></>}
-        />
-        <Route path="/workouts" element={<WorkoutDetail />} />
-      </Routes>
-    </MemoryRouter>,
+    <ToastProvider>
+      <MemoryRouter initialEntries={[initialEntry]}>
+        <Routes>
+          <Route
+            path="/workouts/:id"
+            element={<><WorkoutDetail /><NavigationControls /></>}
+          />
+          <Route path="/workouts" element={<WorkoutDetail />} />
+        </Routes>
+      </MemoryRouter>
+    </ToastProvider>,
   );
 }
 
 describe('WorkoutDetail page', () => {
   beforeEach(() => {
     vi.resetAllMocks();
-    apiGet.mockResolvedValue(response(workout));
+    apiGet.mockImplementation((url: string) => Promise.resolve(response(url === '/exercises' ? exerciseLibrary : workout)));
+    apiPut.mockResolvedValue(response(workout));
+  });
+
+  it('shows editing only to owners and initializes a fresh draft that cancel discards', async () => {
+    const user = userEvent.setup();
+    renderWorkoutDetail();
+    await screen.findByRole('heading', { level: 1, name: 'Strength day' });
+    await user.click(screen.getByRole('button', { name: 'Edit workout' }));
+
+    expect(await screen.findByRole('textbox', { name: /Name/ })).toHaveValue('Strength day');
+    expect(screen.getByRole('combobox', { name: 'Difficulty' })).toHaveValue('hard');
+    expect(screen.getByRole('spinbutton', { name: 'Set 1 reps for Squat' })).toHaveValue(8);
+    expect(screen.getByRole('spinbutton', { name: 'Set 2 reps for Squat' })).toHaveValue(6);
+    expect(screen.getByRole('spinbutton', { name: 'Set 1 weight for Squat' })).toHaveValue(40);
+    expect(screen.getByRole('spinbutton', { name: 'Set 1 weight for Push-up' })).toHaveValue(0);
+
+    await user.clear(screen.getByRole('textbox', { name: /Name/ }));
+    await user.type(screen.getByRole('textbox', { name: /Name/ }), 'Unsaved draft');
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(apiPut).not.toHaveBeenCalled();
+    expect(screen.getByRole('heading', { level: 1, name: 'Strength day' })).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Edit workout' }));
+    expect(await screen.findByRole('textbox', { name: /Name/ })).toHaveValue('Strength day');
+  });
+
+  it('keeps shared workouts read-only', async () => {
+    apiGet.mockResolvedValue(response({ ...workout, is_owner: false }));
+    renderWorkoutDetail();
+    await screen.findByRole('heading', { level: 1, name: 'Strength day' });
+    expect(screen.queryByRole('button', { name: 'Edit workout' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('textbox', { name: /Name/ })).not.toBeInTheDocument();
+  });
+
+  it('sends exactly one complete replacement payload without association or set IDs and displays server detail', async () => {
+    const user = userEvent.setup();
+    const saved = { ...workout, name: 'Server saved name', exercises: [workout.exercises[1], workout.exercises[0]] };
+    apiPut.mockResolvedValue(response(saved));
+    renderWorkoutDetail();
+    await screen.findByRole('heading', { level: 1, name: 'Strength day' });
+    await user.click(screen.getByRole('button', { name: 'Edit workout' }));
+    await screen.findByRole('textbox', { name: /Name/ });
+    await user.clear(screen.getByRole('textbox', { name: /Name/ }));
+    await user.type(screen.getByRole('textbox', { name: /Name/ }), 'Updated');
+    await user.click(screen.getByRole('button', { name: 'Move Push-up up' }));
+    await user.click(screen.getByRole('button', { name: 'Save workout' }));
+
+    await waitFor(() => expect(apiPut).toHaveBeenCalledTimes(1));
+    expect(apiPut).toHaveBeenCalledWith('workout-1', {
+      name: 'Updated',
+      difficulty: 'hard',
+      exercises: [
+        { exerciseId: 'exercise-2', sets: [{ reps: 12, weight: 0 }] },
+        { exerciseId: 'exercise-1', sets: [{ reps: 8, weight: 40 }, { reps: 6, weight: null }] },
+      ],
+    });
+    expect(JSON.stringify(apiPut.mock.calls[0])).not.toMatch(/workoutExerciseId|set-1|set-2|set-3/);
+    expect(await screen.findByRole('heading', { level: 1, name: 'Server saved name' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Save workout' })).not.toBeInTheDocument();
+    expect(await screen.findByRole('status')).toHaveTextContent('Workout updated successfully.');
+  });
+
+  it('preserves the draft and displayed workout and shows the API error after save fails', async () => {
+    const user = userEvent.setup();
+    apiPut.mockRejectedValue(apiError(400, { message: 'Replacement was rejected.' }));
+    renderWorkoutDetail();
+    await screen.findByRole('heading', { level: 1, name: 'Strength day' });
+    await user.click(screen.getByRole('button', { name: 'Edit workout' }));
+    const name = await screen.findByRole('textbox', { name: /Name/ });
+    await user.clear(name);
+    await user.type(name, 'Draft survives');
+    await user.click(screen.getByRole('button', { name: 'Save workout' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Replacement was rejected.');
+    expect(screen.getByRole('textbox', { name: /Name/ })).toHaveValue('Draft survives');
+    expect(screen.getByRole('heading', { level: 1, name: 'Strength day' })).toBeInTheDocument();
+    expect(apiPut).toHaveBeenCalledTimes(1);
+  });
+
+  it('uses builder validation and does not send an invalid replacement', async () => {
+    const user = userEvent.setup();
+    renderWorkoutDetail();
+    await screen.findByRole('heading', { level: 1, name: 'Strength day' });
+    await user.click(screen.getByRole('button', { name: 'Edit workout' }));
+    await screen.findByRole('textbox', { name: /Name/ });
+    const reps = screen.getByRole('spinbutton', { name: 'Set 1 reps for Squat' });
+    await user.clear(reps);
+    await user.type(reps, '0');
+    await user.click(screen.getByRole('button', { name: 'Save workout' }));
+    expect(await screen.findByText(/reps must be a positive whole number/)).toBeInTheDocument();
+    expect(apiPut).not.toHaveBeenCalled();
+  });
+
+  it('disables saving and sends one request while the replacement is pending', async () => {
+    const user = userEvent.setup();
+    const request = deferred<ReturnType<typeof response>>();
+    apiPut.mockReturnValue(request.promise);
+    renderWorkoutDetail();
+    await screen.findByRole('heading', { level: 1, name: 'Strength day' });
+    await user.click(screen.getByRole('button', { name: 'Edit workout' }));
+    await screen.findByRole('textbox', { name: /Name/ });
+    await user.click(screen.getByRole('button', { name: 'Save workout' }));
+    expect(await screen.findByRole('button', { name: 'Saving workout...' })).toBeDisabled();
+    expect(apiPut).toHaveBeenCalledTimes(1);
+    await act(async () => request.resolve(response(workout)));
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Saving workout...' })).not.toBeInTheDocument());
+    expect(apiPut).toHaveBeenCalledTimes(1);
   });
 
   afterEach(() => {

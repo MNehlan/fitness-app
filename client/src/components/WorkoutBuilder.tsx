@@ -3,6 +3,16 @@ import type React from "react";
 import type { Exercise } from "../types/exercise";
 import type { Difficulty, WorkoutExerciseInput, WorkoutSetInput } from "../types/workout";
 
+interface WorkoutBuilderInitialValues {
+  name: string;
+  difficulty: Difficulty;
+  exercises: Array<{
+    exerciseId: string;
+    exerciseName: string;
+    sets: WorkoutSetInput[];
+  }>;
+}
+
 interface WorkoutBuilderProps {
   availableExercises: Exercise[];
   exerciseLoading?: boolean;
@@ -17,6 +27,8 @@ interface WorkoutBuilderProps {
   submitLabel?: string;
   title?: string;
   description?: string;
+  initialValues?: WorkoutBuilderInitialValues;
+  onCancel?: () => void;
 }
 
 interface SelectedExerciseBuilder {
@@ -45,15 +57,23 @@ const WorkoutBuilder = ({
   submitLabel = "Create workout",
   title = "Create a custom workout",
   description = "Build a new workout routine with custom exercises and planned sets.",
+  initialValues,
+  onCancel,
 }: WorkoutBuilderProps) => {
   const id = useId();
   const nameId = `${id}-name`;
   const difficultyId = `${id}-difficulty`;
 
-  const [name, setName] = useState("");
-  const [difficulty, setDifficulty] = useState<Difficulty>("medium");
+  const [name, setName] = useState(initialValues?.name ?? "");
+  const [difficulty, setDifficulty] = useState<Difficulty>(initialValues?.difficulty ?? "medium");
   const [selectedExerciseId, setSelectedExerciseId] = useState("");
-  const [selectedExercises, setSelectedExercises] = useState<SelectedExerciseBuilder[]>([]);
+  const [selectedExercises, setSelectedExercises] = useState<SelectedExerciseBuilder[]>(() =>
+    initialValues?.exercises.map((exercise) => ({
+      exerciseId: exercise.exerciseId,
+      exerciseName: exercise.exerciseName,
+      sets: exercise.sets.map((set) => ({ ...set, clientId: crypto.randomUUID() })),
+    })) ?? [],
+  );
   const [validationError, setValidationError] = useState<string | null>(null);
   const [clientFieldErrors, setClientFieldErrors] = useState<Record<string, string>>({});
   const displayedFieldErrors = { ...fieldErrors, ...clientFieldErrors };
@@ -457,6 +477,16 @@ const WorkoutBuilder = ({
         >
           {loading ? loadingLabel : submitLabel}
         </button>
+        {onCancel && (
+          <button
+            type="button"
+            onClick={onCancel}
+            disabled={loading}
+            className="ml-3 rounded-md border border-border px-4 py-2.5 text-sm font-medium text-text disabled:cursor-not-allowed disabled:opacity-60"
+          >
+            Cancel
+          </button>
+        )}
       </form>
     </section>
   );

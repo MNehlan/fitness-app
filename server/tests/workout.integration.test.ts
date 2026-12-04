@@ -106,6 +106,109 @@ const stateForWorkout = async (workoutId: string) => pool.query<{
 );
 
 describe("workout API integration", () => {
+  it("atomically replaces an owned workout and assigns positions from request order", async () => {
+    const user = await makeUser();
+    let exercises: string[] = [];
+    try {
+      exercises = await Promise.all(["Atomic A", "Atomic B", "Atomic C"].map((name) => makeExercise(null, name)));
+      const { workoutId } = await makeWorkout(user.id, [{ exerciseId: exercises[0] }, { exerciseId: exercises[1] }], "Before replace");
+      const response = await request(app).put(`/api/workouts/${workoutId}`).set("Cookie", user.cookie).send({
+        name: "  After replace  ",
+        difficulty: "hard",
+        exercises: [
+          { exerciseId: exercises[2], sets: [{ reps: 10, weight: 0 }, { reps: 8 }] },
+          { exerciseId: exercises[0], sets: [{ reps: 5, weight: 22.5 }] },
+        ],
+      });
+      expect(response.status).toBe(200);
+      expect(response.body).toMatchObject({ success: true, message: "Workout updated successfully" });
+      expect(response.body.data).toMatchObject({ name: "After replace", difficulty: "hard", is_owner: true });
+      expect(response.body.data.exercises.map((exercise: { id: string; position: number }) => [exercise.id, exercise.position])).toEqual([
+        [exercises[2], 1], [exercises[0], 2],
+      ]);
+      expect(response.body.data.exercises[0].sets).toMatchObject([
+        { set_number: 1, reps: 10, weight: "0" }, { set_number: 2, reps: 8, weight: null },
+      ]);
+      const persisted = await pool.query<{ name: string; difficulty: string }>("SELECT name, difficulty FROM workouts WHERE id = $1", [workoutId]);
+      expect(persisted.rows[0]).toEqual({ name: "After replace", difficulty: "hard" });
+      const state = await stateForWorkout(workoutId);
+      expect(state.rows.map((row) => [row.exercise_id, row.position, row.set_number, row.reps, row.weight])).toEqual([
+        [exercises[2], 1, 1, 10, "0"], [exercises[2], 1, 2, 8, null], [exercises[0], 2, 1, 5, "22.5"],
+      ]);
+    } finally {
+      await cleanup([user], [], exercises);
+    }
+  });
+
+  it("rejects atomic replacement of shared, other-user, and missing workouts without changing data", async () => {
+    const user = await makeUser();
+    const other = await makeUser();
+    let exerciseId: string | undefined;
+    let sharedWorkoutId: string | undefined;
+    try {
+      exerciseId = await makeExercise(null);
+      sharedWorkoutId = (await makeWorkout(null, [{ exerciseId }])).workoutId;
+      const otherWorkoutId = (await makeWorkout(other.id, [{ exerciseId }])).workoutId;
+      const body = { name: "Attempt", difficulty: "easy", exercises: [{ exerciseId, sets: [{ reps: 3 }] }] };
+      for (const id of [sharedWorkoutId, otherWorkoutId, randomUUID()]) {
+        const denied = await request(app).put(`/api/workouts/${id}`).set("Cookie", user.cookie).send(body);
+        expect(denied.status).toBe(404);
+        expect(denied.body.message).toBe("Workout not found");
+      }
+      expect((await pool.query("SELECT name FROM workouts WHERE id = ANY($1::uuid[])", [[sharedWorkoutId, otherWorkoutId]])).rows)
+        .toEqual([{ name: "Workout Fixture" }, { name: "Workout Fixture" }]);
+    } finally {
+      await cleanup([user, other], [sharedWorkoutId].filter((id): id is string => !!id), [exerciseId].filter((id): id is string => !!id));
+    }
+  });
+
+  it.each([
+    ["empty exercises", { name: "Valid", difficulty: "medium", exercises: [] }],
+    ["duplicate exercises", { name: "Valid", difficulty: "medium", exercises: [{ exerciseId: "00000000-0000-4000-8000-000000000001", sets: [{ reps: 5 }] }, { exerciseId: "00000000-0000-4000-8000-000000000001", sets: [{ reps: 6 }] }] }],
+    ["empty sets", { name: "Valid", difficulty: "medium", exercises: [{ exerciseId: randomUUID(), sets: [] }] }],
+    ["invalid reps", { name: "Valid", difficulty: "medium", exercises: [{ exerciseId: randomUUID(), sets: [{ reps: 0 }] }] }],
+    ["negative weight", { name: "Valid", difficulty: "medium", exercises: [{ exerciseId: randomUUID(), sets: [{ reps: 5, weight: -1 }] }] }],
+    ["invalid name", { name: "   ", difficulty: "medium", exercises: [{ exerciseId: randomUUID(), sets: [{ reps: 5 }] }] }],
+    ["invalid difficulty", { name: "Valid", difficulty: "impossible", exercises: [{ exerciseId: randomUUID(), sets: [{ reps: 5 }] }] }],
+  ])("rejects atomic replacement with %s and preserves the original workout", async (_label, body) => {
+    const user = await makeUser();
+    let exerciseId: string | undefined;
+    try {
+      exerciseId = await makeExercise(null);
+      const { workoutId } = await makeWorkout(user.id, [{ exerciseId, sets: [{ reps: 8, weight: 12 }] }], "Original");
+      const beforeMetadata = await pool.query("SELECT name, difficulty, updated_at FROM workouts WHERE id = $1", [workoutId]);
+      const beforeState = await stateForWorkout(workoutId);
+      expectValidationError(await request(app).put(`/api/workouts/${workoutId}`).set("Cookie", user.cookie).send(body));
+      expect((await pool.query("SELECT name, difficulty, updated_at FROM workouts WHERE id = $1", [workoutId])).rows).toEqual(beforeMetadata.rows);
+      expect((await stateForWorkout(workoutId)).rows).toEqual(beforeState.rows);
+    } finally {
+      await cleanup([user], [], [exerciseId].filter((id): id is string => !!id));
+    }
+  });
+
+  it("rejects an inaccessible exercise and preserves the original workout", async () => {
+    const user = await makeUser();
+    const other = await makeUser();
+    let existingExercise: string | undefined;
+    let privateExercise: string | undefined;
+    try {
+      existingExercise = await makeExercise(null);
+      privateExercise = await makeExercise(other.id);
+      const { workoutId } = await makeWorkout(user.id, [{ exerciseId: existingExercise }], "Original");
+      const beforeMetadata = await pool.query("SELECT name, difficulty, updated_at FROM workouts WHERE id = $1", [workoutId]);
+      const beforeState = await stateForWorkout(workoutId);
+      const response = await request(app).put(`/api/workouts/${workoutId}`).set("Cookie", user.cookie).send({
+        name: "Changed", difficulty: "hard", exercises: [{ exerciseId: privateExercise, sets: [{ reps: 10 }] }],
+      });
+      expect(response.status).toBe(404);
+      expect(response.body.message).toBe("One or more exercises not found");
+      expect((await pool.query("SELECT name, difficulty, updated_at FROM workouts WHERE id = $1", [workoutId])).rows).toEqual(beforeMetadata.rows);
+      expect((await stateForWorkout(workoutId)).rows).toEqual(beforeState.rows);
+    } finally {
+      await cleanup([user, other], [], [existingExercise].filter((id): id is string => !!id));
+    }
+  });
+
   it("lists shared and own workouts with correct visibility and ownership", async () => {
     const owner = await makeUser();
     const other = await makeUser();
