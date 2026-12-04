@@ -843,4 +843,88 @@ describe("plan API integration", () => {
       expect(before.rows[0].id).toBe(planWorkoutId);
     } finally { await cleanup(f); }
   });
+
+  it("creates a plan-specific workout replacement and leaves shared references unchanged", async () => {
+    const f = fixture();
+    try {
+      const user = await makeUser(f);
+      const originalExercise = await makeExercise(f, null);
+      const newExercise = await makeExercise(f, null);
+      const originalWorkout = await makeWorkout(f, null, originalExercise, "Shared source workout");
+      const plan = await makePlan(f, user.id, { duration: 4 });
+      const anotherPlan = await makePlan(f, user.id, { duration: 4 });
+      const selectedLink = await schedule(plan, originalWorkout, 2);
+      await schedule(anotherPlan, originalWorkout, 1);
+
+      const originalState = await pool.query(
+        `SELECT w.name, w.difficulty, we.exercise_id, we.position, ws.set_number, ws.reps, ws.weight
+         FROM workouts w JOIN workout_exercises we ON we.workout_id = w.id
+         JOIN workout_sets ws ON ws.workout_exercise_id = we.id WHERE w.id = $1`,
+        [originalWorkout],
+      );
+      const response = await request(app).put(`/api/plans/${plan}/days/2/workout`).set("Cookie", user.cookie).send({
+        name: "  Plan specific replacement  ", difficulty: "hard",
+        exercises: [
+          { exerciseId: newExercise, sets: [{ reps: 12, weight: 20 }, { reps: 8, weight: null }] },
+          { exerciseId: originalExercise, sets: [{ reps: 6, weight: 45.5 }] },
+        ],
+      });
+
+      expect(response.status).toBe(200);
+      const replacementId = response.body.data.workout_id as string;
+      f.workouts.push(replacementId);
+      expect(replacementId).not.toBe(originalWorkout);
+      expect((await pool.query("SELECT user_id, name, difficulty FROM workouts WHERE id = $1", [replacementId])).rows[0])
+        .toEqual({ user_id: user.id, name: "Plan specific replacement", difficulty: "hard" });
+      expect((await pool.query("SELECT workout_id FROM plan_workouts WHERE id = $1", [selectedLink])).rows[0].workout_id).toBe(replacementId);
+      expect((await pool.query("SELECT workout_id FROM plan_workouts WHERE plan_id = $1", [anotherPlan])).rows[0].workout_id).toBe(originalWorkout);
+      expect((await pool.query(
+        `SELECT w.name, w.difficulty, we.exercise_id, we.position, ws.set_number, ws.reps, ws.weight
+         FROM workouts w JOIN workout_exercises we ON we.workout_id = w.id
+         JOIN workout_sets ws ON ws.workout_exercise_id = we.id WHERE w.id = $1`, [originalWorkout],
+      )).rows).toEqual(originalState.rows);
+      expect((await request(app).get(`/api/plans/${plan}/days/2`).set("Cookie", user.cookie)).body.data.workout)
+        .toMatchObject({ id: replacementId, name: "Plan specific replacement", difficulty: "hard" });
+    } finally { await cleanup(f); }
+  });
+
+  it("rejects plan-day replacement for non-owners, invalid days, and unscheduled days", async () => {
+    const f = fixture();
+    try {
+      const owner = await makeUser(f);
+      const reader = await makeUser(f);
+      const exercise = await makeExercise(f, null);
+      const workout = await makeWorkout(f, null, exercise);
+      const plan = await makePlan(f, owner.id, { duration: 2 });
+      await schedule(plan, workout, 1);
+      const payload = { name: "Replacement", difficulty: "medium", exercises: [{ exerciseId: exercise, sets: [{ reps: 10 }] }] };
+      expect((await request(app).put(`/api/plans/${plan}/days/1/workout`).set("Cookie", reader.cookie).send(payload)).status).toBe(404);
+      expect((await request(app).put(`/api/plans/${plan}/days/3/workout`).set("Cookie", owner.cookie).send(payload)).status).toBe(404);
+      expect((await request(app).put(`/api/plans/${plan}/days/2/workout`).set("Cookie", owner.cookie).send(payload)).status).toBe(404);
+      expect((await request(app).put(`/api/plans/${plan}/days/1/workout`).send(payload)).status).toBe(401);
+      expect((await pool.query("SELECT id FROM workouts WHERE user_id = $1", [owner.id])).rows).toHaveLength(0);
+      expect((await pool.query("SELECT workout_id FROM plan_workouts WHERE plan_id = $1", [plan])).rows[0].workout_id).toBe(workout);
+    } finally { await cleanup(f); }
+  });
+
+  it("rejects inaccessible replacement exercises without creating a workout or changing the schedule", async () => {
+    const f = fixture();
+    try {
+      const user = await makeUser(f);
+      const other = await makeUser(f);
+      const visible = await makeExercise(f, null);
+      const hidden = await makeExercise(f, other.id);
+      const workout = await makeWorkout(f, null, visible);
+      const plan = await makePlan(f, user.id);
+      const link = await schedule(plan, workout, 1);
+      const beforeCount = await pool.query("SELECT COUNT(*) FROM workouts WHERE user_id = $1", [user.id]);
+      const response = await request(app).put(`/api/plans/${plan}/days/1/workout`).set("Cookie", user.cookie).send({
+        name: "Rejected replacement", difficulty: "easy", exercises: [{ exerciseId: hidden, sets: [{ reps: 5 }] }],
+      });
+      expect(response.status).toBe(404);
+      expect(response.body.message).toBe("One or more exercises not found");
+      expect((await pool.query("SELECT COUNT(*) FROM workouts WHERE user_id = $1", [user.id])).rows[0].count).toBe(beforeCount.rows[0].count);
+      expect((await pool.query("SELECT workout_id FROM plan_workouts WHERE id = $1", [link])).rows[0].workout_id).toBe(workout);
+    } finally { await cleanup(f); }
+  });
 });

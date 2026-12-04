@@ -1,9 +1,14 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import axios from 'axios';
 import { Link, useParams } from 'react-router-dom';
 import api from '../api/api';
+import { replacePlanDayWorkout } from '../api/plans';
+import WorkoutBuilder from '../components/WorkoutBuilder';
+import { useToast } from '../components/toast/useToast';
+import type { Exercise } from '../types/exercise';
 import type { PlanDayDetail as PlanDayDetailResponse } from '../types/plan';
-import { getApiErrorMessage } from '../utils/apiErrors';
+import type { ReplaceWorkoutRequest, WorkoutExerciseInput } from '../types/workout';
+import { getApiErrorMessage, getApiFieldErrors } from '../utils/apiErrors';
 
 const isUuid = (value: string) =>
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
@@ -13,6 +18,15 @@ const PlanDayDetail = () => {
   const dayNumber = dayNumberParam ? Number(dayNumberParam) : NaN;
   const validParams = Boolean(id && isUuid(id) && Number.isSafeInteger(dayNumber) && dayNumber > 0);
   const routeKey = `${id ?? ''}/${dayNumberParam ?? ''}`;
+  const toast = useToast();
+  const [editing, setEditing] = useState(false);
+  const [exerciseLoading, setExerciseLoading] = useState(false);
+  const [availableExercises, setAvailableExercises] = useState<Exercise[]>([]);
+  const [exerciseError, setExerciseError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false);
+  const [editError, setEditError] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
 
   const [dayResult, setDayResult] = useState<{
     routeKey: string;
@@ -31,6 +45,63 @@ const PlanDayDetail = () => {
           ? 'Day number must be a positive whole number.'
           : null;
   const loading = validParams && !detail && !fetchError;
+
+  const startEditing = async () => {
+    if (!detail?.plan.is_owner || !detail.workout || exerciseLoading || savingRef.current) return;
+    setEditing(true);
+    setEditError(null);
+    setFieldErrors({});
+    setExerciseError(null);
+    setExerciseLoading(true);
+    try {
+      const { data } = await api.get<{ data: Exercise[] }>('/exercises');
+      setAvailableExercises(data.data);
+    } catch (error) {
+      setExerciseError(getApiErrorMessage(error, 'Failed to load exercises. Please try again.'));
+    } finally {
+      setExerciseLoading(false);
+    }
+  };
+
+  const saveWorkout = async (payload: { name: string; difficulty: 'easy' | 'medium' | 'hard'; exercises: WorkoutExerciseInput[] }): Promise<boolean> => {
+    if (!id || !detail?.plan.is_owner || !detail.workout || savingRef.current) return false;
+    savingRef.current = true;
+    setSaving(true);
+    setEditError(null);
+    setFieldErrors({});
+    const request: ReplaceWorkoutRequest = {
+      name: payload.name,
+      difficulty: payload.difficulty,
+      exercises: payload.exercises.map(({ exerciseId, sets }) => ({
+        exerciseId,
+        sets: sets.map(({ reps, weight }) => ({ reps, weight: weight ?? null })),
+      })),
+    };
+    try {
+      await replacePlanDayWorkout(id, dayNumber, request);
+      setEditing(false);
+      toast.success('Workout exercises updated for this plan day.');
+      try {
+        const refreshed = await api.get<{ data: PlanDayDetailResponse }>(`/plans/${id}/days/${dayNumber}`);
+        setDayResult({ routeKey, detail: refreshed.data.data });
+      } catch (refreshError) {
+        toast.error(getApiErrorMessage(refreshError, 'Workout was updated, but this day could not be refreshed.'));
+      }
+      return true;
+    } catch (error) {
+      const apiErrors = getApiFieldErrors(error);
+      const mapped = Object.fromEntries(apiErrors
+        .filter(({ field }) => field === 'name' || field === 'difficulty' || /^exercises\.\d+\.sets\.\d+\.(reps|weight)$/.test(field))
+        .map(({ field, message }) => [field, message]));
+      setFieldErrors(mapped);
+      const formError = apiErrors.find(({ field }) => !field || !Object.hasOwn(mapped, field));
+      setEditError(formError?.message ?? (Object.keys(mapped).length ? null : getApiErrorMessage(error, 'Failed to update workout. Please try again.')));
+      return false;
+    } finally {
+      savingRef.current = false;
+      setSaving(false);
+    }
+  };
 
   useEffect(() => {
     if (!validParams || !id) return;
@@ -118,15 +189,57 @@ const PlanDayDetail = () => {
       ) : detail.workout ? (
         <div className="space-y-4">
           <header className="rounded-lg border border-border bg-surface p-5 sm:p-6">
-            <div className="flex flex-wrap items-center gap-3">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center gap-3">
               <h2 className="text-lg font-semibold text-text">{detail.workout.name}</h2>
               <span className="inline-flex items-center rounded-full border border-border bg-background px-3 py-1 text-xs font-medium capitalize text-text-secondary">
                 {detail.workout.difficulty}
               </span>
+              </div>
+              {detail.plan.is_owner && !editing && (
+                <button type="button" onClick={startEditing} disabled={exerciseLoading || saving} className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-white disabled:opacity-60">
+                  {exerciseLoading ? 'Loading exercises...' : 'Edit exercises'}
+                </button>
+              )}
             </div>
           </header>
 
-          <section aria-labelledby="plan-day-exercises-heading" className="space-y-4">
+          {editing && detail.plan.is_owner && (
+            <WorkoutBuilder
+              key={`plan-day-${detail.workout.id}`}
+              availableExercises={availableExercises}
+              exerciseLoading={exerciseLoading}
+              exerciseError={exerciseError}
+              initialValues={{
+                name: detail.workout.name,
+                difficulty: detail.workout.difficulty,
+                exercises: detail.workout.exercises.map((exercise) => ({
+                  exerciseId: exercise.id,
+                  exerciseName: exercise.name,
+                  sets: exercise.sets.map(({ reps, weight }) => ({ reps, weight: weight === null ? null : Number(weight) })),
+                })),
+              }}
+              onSubmit={saveWorkout}
+              error={editError}
+              fieldErrors={fieldErrors}
+              onClearFieldError={(field) => {
+                setFieldErrors((previous) => { const next = { ...previous }; delete next[field]; return next; });
+                setEditError(null);
+              }}
+              onClearIndexedFieldErrors={() => {
+                setFieldErrors((previous) => Object.fromEntries(Object.entries(previous).filter(([field]) => !/^exercises\.\d+\.sets\.\d+\.(reps|weight)$/.test(field))));
+                setEditError(null);
+              }}
+              loading={exerciseLoading || saving}
+              loadingLabel="Saving workout..."
+              submitLabel="Save workout"
+              title="Edit exercises for this plan day"
+              description="Changes create a plan-specific workout and leave other plans unchanged."
+              onCancel={() => { if (!savingRef.current) { setEditing(false); setEditError(null); setFieldErrors({}); } }}
+            />
+          )}
+
+          {!editing && <section aria-labelledby="plan-day-exercises-heading" className="space-y-4">
             <h2 id="plan-day-exercises-heading" className="text-xl font-semibold text-text">
               Exercises &amp; Planned Sets ({detail.workout.exercises.length})
             </h2>
@@ -182,7 +295,7 @@ const PlanDayDetail = () => {
                 ))}
               </div>
             )}
-          </section>
+          </section>}
         </div>
       ) : (
         <p role="alert" className="rounded-md bg-error/15 px-4 py-3 text-sm text-error">

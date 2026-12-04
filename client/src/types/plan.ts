@@ -82,6 +82,7 @@ export interface PlanDayDetail {
     id: string;
     name: string;
     duration_days: number;
+    is_owner: boolean;
   };
   day_number: number;
   is_rest_day: boolean;

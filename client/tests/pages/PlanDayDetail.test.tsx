@@ -5,12 +5,13 @@ import { MemoryRouter, Route, Routes, useLocation, useNavigate } from "react-rou
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import PlanDayDetail from "../../src/pages/PlanDayDetail";
 import userEvent from "@testing-library/user-event";
+import { ToastProvider } from "../../src/components/toast/ToastProvider";
 
-const { apiGet } = vi.hoisted(() => ({ apiGet: vi.fn() }));
-vi.mock("../../src/api/api.ts", () => ({ default: { get: apiGet } }));
+const { apiGet, apiPut } = vi.hoisted(() => ({ apiGet: vi.fn(), apiPut: vi.fn() }));
+vi.mock("../../src/api/api.ts", () => ({ default: { get: apiGet, put: apiPut } }));
 const uuid = "123e4567-e89b-12d3-a456-426614174000";
 const workoutDay = {
-  plan: { id: uuid, name: "Strength plan", duration_days: 3 },
+  plan: { id: uuid, name: "Strength plan", duration_days: 3, is_owner: true },
   day_number: 2,
   is_rest_day: false,
   plan_workout_id: "plan-workout-1",
@@ -34,6 +35,11 @@ const workoutDay = {
   },
 };
 const response = (data: unknown) => ({ data: { data } });
+const exerciseLibrary = [
+  { id: "exercise-1", name: "Squat", description: "Lower body strength.", is_owner: false },
+  { id: "exercise-2", name: "Press", description: null, is_owner: true },
+  { id: "exercise-3", name: "Row", description: null, is_owner: true },
+];
 function apiError(status: number, data: unknown) {
   const config = {
     url: `/plans/${uuid}/days/2`,
@@ -81,10 +87,7 @@ function renderDay(path = `/plans/${uuid}/days/2`) {
         <Route
           path="/plans/:id/days/:dayNumber"
           element={
-            <>
-              <PlanDayDetail />
-              <RouteControls />
-            </>
+            <ToastProvider><><PlanDayDetail /><RouteControls /><LocationProbe /></></ToastProvider>
           }
         />
         <Route
@@ -99,7 +102,8 @@ function renderDay(path = `/plans/${uuid}/days/2`) {
 describe("PlanDayDetail page", () => {
   beforeEach(() => {
     vi.resetAllMocks();
-    apiGet.mockResolvedValue(response(workoutDay));
+    apiGet.mockImplementation((url: string) => Promise.resolve(response(url === "/exercises" ? exerciseLibrary : workoutDay)));
+    apiPut.mockResolvedValue(response({}));
   });
   afterEach(() => {
     cleanup();
@@ -148,6 +152,74 @@ describe("PlanDayDetail page", () => {
     expect(
       screen.queryByRole("heading", { name: /Exercises & Planned Sets/ }),
     ).not.toBeInTheDocument();
+  });
+
+  it("keeps shared plans read-only", async () => {
+    apiGet.mockResolvedValue(response({ ...workoutDay, plan: { ...workoutDay.plan, is_owner: false } }));
+    renderDay();
+    await screen.findByRole("heading", { name: "Strength day" });
+    expect(screen.queryByRole("button", { name: "Edit exercises" })).not.toBeInTheDocument();
+  });
+
+  it("edits exercises and saves the exact ordered workout payload without leaving the day", async () => {
+    const user = userEvent.setup();
+    const detailWithTwoExercises = {
+      ...workoutDay,
+      workout: { ...workoutDay.workout, exercises: [
+        ...workoutDay.workout.exercises,
+        { workoutExerciseId: "we-2", id: "exercise-2", name: "Press", description: null, position: 2, sets: [{ id: "set-3", set_number: 1, reps: 10, weight: "20" }] },
+      ] },
+    };
+    let refreshed = detailWithTwoExercises;
+    apiGet.mockImplementation((url: string) => Promise.resolve(response(url === "/exercises" ? exerciseLibrary : refreshed)));
+    apiPut.mockImplementation(() => {
+      refreshed = { ...workoutDay, workout: { ...workoutDay.workout, name: "Saved plan workout" } };
+      return Promise.resolve(response({}));
+    });
+    renderDay();
+    await screen.findByRole("heading", { name: "Strength day" });
+    await user.click(screen.getByRole("button", { name: "Edit exercises" }));
+    expect(await screen.findByRole("textbox", { name: /Name/ })).toHaveValue("Strength day");
+    const reps = screen.getByRole("spinbutton", { name: "Set 1 reps for Squat" });
+    await user.clear(reps);
+    await user.type(reps, "9");
+    await user.clear(screen.getByRole("spinbutton", { name: "Set 1 weight for Squat" }));
+    await user.type(screen.getByRole("spinbutton", { name: "Set 1 weight for Squat" }), "42.5");
+    await user.selectOptions(screen.getByRole("combobox", { name: "Select exercise to add" }), "exercise-3");
+    await user.click(screen.getByRole("button", { name: "Add Exercise" }));
+    await user.click(screen.getByRole("button", { name: "Move Row up" }));
+    await user.click(screen.getByRole("button", { name: "Remove Press from workout" }));
+    await user.click(screen.getByRole("button", { name: "Save workout" }));
+
+    expect(apiPut).toHaveBeenCalledWith(`/plans/${uuid}/days/2/workout`, {
+      name: "Strength day", difficulty: "hard", exercises: [
+        { exerciseId: "exercise-1", sets: [{ reps: 9, weight: 42.5 }, { reps: 6, weight: null }] },
+        { exerciseId: "exercise-3", sets: [{ reps: 10, weight: null }] },
+      ],
+    });
+    await screen.findByRole("heading", { name: "Saved plan workout" });
+    expect(screen.getByLabelText("location")).toHaveTextContent(`/plans/${uuid}/days/2`);
+    expect(await screen.findByText("Workout exercises updated for this plan day.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Edit exercises" })).toBeInTheDocument();
+  });
+
+  it("preserves the edit draft after a failed save and prevents duplicate submissions", async () => {
+    const user = userEvent.setup();
+    const pending = deferred<ReturnType<typeof response>>();
+    apiPut.mockReturnValue(pending.promise);
+    renderDay();
+    await screen.findByRole("heading", { name: "Strength day" });
+    await user.click(screen.getByRole("button", { name: "Edit exercises" }));
+    const name = await screen.findByRole("textbox", { name: /Name/ });
+    await user.clear(name);
+    await user.type(name, "My draft");
+    await user.click(screen.getByRole("button", { name: "Save workout" }));
+    expect(await screen.findByRole("button", { name: "Saving workout..." })).toBeDisabled();
+    expect(apiPut).toHaveBeenCalledTimes(1);
+    await act(async () => pending.reject(new Error("offline")));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Failed to update workout. Please try again.");
+    expect(screen.getByRole("textbox", { name: /Name/ })).toHaveValue("My draft");
+    expect(screen.getByRole("button", { name: "Save workout" })).toBeInTheDocument();
   });
   it("shows the empty-workout state for a scheduled workout with no exercises", async () => {
     apiGet.mockResolvedValue(response({

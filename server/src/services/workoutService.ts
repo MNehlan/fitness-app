@@ -1,6 +1,7 @@
 import pool from "../db.js";
 import AppError from "../utils/AppError.js";
 import type { ReplaceWorkoutInput, WorkoutDetailResponse, WorkoutDetailRow, WorkoutSetInput, WorkoutSetResponse } from "../types/workout.js";
+import { insertWorkoutExercises, validateWorkoutExercises } from "./workoutPersistence.js";
 
 interface SyncWorkoutExerciseSetsParams {
     workoutId: string;
@@ -60,14 +61,7 @@ const replaceWorkout = async ({
             throw new AppError("Workout not found", 404);
         }
 
-        const exerciseIds = workout.exercises.map((exercise) => exercise.exerciseId);
-        const accessibleExercises = await client.query(
-            `SELECT id FROM exercises WHERE id = ANY($1::uuid[]) AND (user_id IS NULL OR user_id = $2)`,
-            [exerciseIds, userId],
-        );
-        if (accessibleExercises.rows.length !== exerciseIds.length) {
-            throw new AppError("One or more exercises not found", 404);
-        }
+        await validateWorkoutExercises(client, userId, workout.exercises);
 
         await client.query(
             `UPDATE workouts SET name = $1, difficulty = $2, updated_at = now() WHERE id = $3 AND user_id = $4`,
@@ -75,33 +69,7 @@ const replaceWorkout = async ({
         );
         await client.query(`DELETE FROM workout_exercises WHERE workout_id = $1`, [workoutId]);
 
-        const associationValues: unknown[] = [];
-        const associationPlaceholders = workout.exercises.map((exercise, index) => {
-            const offset = index * 3;
-            associationValues.push(workoutId, exercise.exerciseId, index + 1);
-            return `($${offset + 1}, $${offset + 2}, $${offset + 3})`;
-        });
-        const associations = await client.query<{ id: string; exercise_id: string }>(
-            `INSERT INTO workout_exercises (workout_id, exercise_id, position) VALUES ${associationPlaceholders.join(", ")} RETURNING id, exercise_id`,
-            associationValues,
-        );
-        const associationByExercise = new Map(associations.rows.map((row) => [row.exercise_id, row.id]));
-
-        const setValues: unknown[] = [];
-        const setPlaceholders: string[] = [];
-        for (const exercise of workout.exercises) {
-            const associationId = associationByExercise.get(exercise.exerciseId);
-            if (!associationId) throw new Error("Workout exercise ID not found");
-            for (const [index, set] of exercise.sets.entries()) {
-                const offset = setValues.length;
-                setValues.push(associationId, index + 1, set.reps, set.weight ?? null);
-                setPlaceholders.push(`($${offset + 1}, $${offset + 2}, $${offset + 3}, $${offset + 4})`);
-            }
-        }
-        await client.query(
-            `INSERT INTO workout_sets (workout_exercise_id, set_number, reps, weight) VALUES ${setPlaceholders.join(", ")}`,
-            setValues,
-        );
+        await insertWorkoutExercises(client, workoutId, workout.exercises);
 
         const detailResult = await client.query<WorkoutDetailRow>(
             `SELECT w.id AS workout_id, w.name AS workout_name, w.difficulty, w.created_at, w.updated_at,

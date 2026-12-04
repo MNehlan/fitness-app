@@ -3,6 +3,7 @@ import optionalAuthMiddleware from "../middleware/optionalAuthMiddleware.js";
 import {
     getPlanById,
     getPlanDay,
+    replacePlanDayWorkout,
     getPlans,
     createPlan,
     updatePlan,
@@ -27,6 +28,7 @@ router.patch("/:id", updatePlan);
 router.delete("/:id", deletePlan);
 router.post("/:id/copy", copyPlan);
 router.post("/:id/workouts", addWorkoutsToPlan);
+router.put("/:id/days/:dayNumber/workout", replacePlanDayWorkout);
 router.patch("/:id/workouts/:planWorkoutId", updateScheduledWorkout);
 router.delete("/:id/workouts/:planWorkoutId", removeScheduledWorkout);
 

@@ -4,6 +4,8 @@ import type {
     WorkoutDayResponse,
     WorkoutSetResponse,
 } from "../types/workout.js";
+import type { ReplaceWorkoutInput } from "../types/workout.js";
+import { insertWorkoutExercises, validateWorkoutExercises } from "./workoutPersistence.js";
 
 type PlanSummary = {
     id: string;
@@ -40,7 +42,7 @@ type PlanDetails = {
 };
 
 type PlanDayDetail = {
-    plan: { id: string; name: string; duration_days: number };
+    plan: { id: string; name: string; duration_days: number; is_owner: boolean };
     day_number: number;
     is_rest_day: boolean;
     plan_workout_id: string | null;
@@ -51,6 +53,7 @@ type PlanDayDetailRow = {
     plan_id: string;
     plan_name: string;
     duration_days: number;
+    is_owner: boolean;
     plan_workout_id: string | null;
     workout_id: string | null;
     workout_name: string | null;
@@ -261,6 +264,7 @@ const getPlanDayService = async (
                 p.id AS plan_id,
                 p.name AS plan_name,
                 p.duration_days,
+                CASE WHEN p.user_id = $3 THEN TRUE ELSE FALSE END AS is_owner,
                 pw.id AS plan_workout_id,
                 w.id AS workout_id,
                 w.name AS workout_name,
@@ -322,6 +326,7 @@ const getPlanDayService = async (
         id: firstRow.plan_id,
         name: firstRow.plan_name,
         duration_days: firstRow.duration_days,
+        is_owner: firstRow.is_owner,
     };
 
     if (!firstRow.plan_workout_id) {
@@ -402,6 +407,65 @@ const getPlanDayService = async (
         plan_workout_id: firstRow.plan_workout_id,
         workout,
     };
+};
+
+const replacePlanDayWorkoutService = async (
+    planId: string,
+    dayNumber: number,
+    userId: string,
+    workout: ReplaceWorkoutInput,
+) => {
+    const client = await pool.connect();
+    try {
+        await client.query("BEGIN");
+        const planResult = await client.query<{ id: string; duration_days: number }>(
+            `SELECT id, duration_days FROM plans WHERE id = $1 AND user_id = $2 FOR UPDATE`,
+            [planId, userId],
+        );
+        const plan = planResult.rows[0];
+        if (!plan) throw new AppError("Plan not found", 404);
+        if (dayNumber > plan.duration_days) throw new AppError("Plan day not found", 404);
+
+        const scheduledResult = await client.query<{ plan_workout_id: string; workout_id: string }>(
+            `SELECT pw.id AS plan_workout_id, w.id AS workout_id
+             FROM plan_workouts pw
+             JOIN workouts w ON w.id = pw.workout_id
+             WHERE pw.plan_id = $1 AND pw.day_number = $2
+               AND (w.user_id IS NULL OR w.user_id = $3)
+               AND NOT EXISTS (
+                    SELECT 1
+                    FROM workout_exercises existing_we
+                    JOIN exercises existing_e ON existing_e.id = existing_we.exercise_id
+                    WHERE existing_we.workout_id = w.id
+                      AND existing_e.user_id IS NOT NULL
+                      AND existing_e.user_id <> $3
+               )
+             FOR UPDATE OF pw, w`,
+            [planId, dayNumber, userId],
+        );
+        const scheduled = scheduledResult.rows[0];
+        if (!scheduled) throw new AppError("Scheduled workout not found", 404);
+
+        await validateWorkoutExercises(client, userId, workout.exercises);
+        const created = await client.query<{ id: string }>(
+            `INSERT INTO workouts (name, difficulty, user_id) VALUES ($1, $2, $3) RETURNING id`,
+            [workout.name, workout.difficulty, userId],
+        );
+        const newWorkoutId = created.rows[0]?.id;
+        if (!newWorkoutId) throw new AppError("Failed to create workout", 500);
+        await insertWorkoutExercises(client, newWorkoutId, workout.exercises);
+        await client.query(
+            `UPDATE plan_workouts SET workout_id = $1 WHERE id = $2 AND plan_id = $3`,
+            [newWorkoutId, scheduled.plan_workout_id, planId],
+        );
+        await client.query("COMMIT");
+        return { id: newWorkoutId, plan_workout_id: scheduled.plan_workout_id, workout_id: newWorkoutId, day_number: dayNumber };
+    } catch (error) {
+        try { await client.query("ROLLBACK"); } catch (rollbackError) { console.error("Transaction rollback failed:", rollbackError); }
+        throw error;
+    } finally {
+        client.release();
+    }
 };
 
 const createPlanService = async (
@@ -1142,4 +1206,5 @@ export {
     addWorkoutsToPlanService,
     updateScheduledWorkoutService,
     removeScheduledWorkoutService,
+    replacePlanDayWorkoutService,
 };

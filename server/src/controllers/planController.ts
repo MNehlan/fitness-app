@@ -11,6 +11,7 @@ import {
     addWorkoutsToPlanService,
     updateScheduledWorkoutService,
     removeScheduledWorkoutService,
+    replacePlanDayWorkoutService,
 } from "../services/planService.js";
 import {
     createPlanSchema,
@@ -21,6 +22,7 @@ import {
     scheduledWorkoutParamsSchema,
     updateScheduledWorkoutSchema,
 } from "../schemas/planSchema.js";
+import { replaceWorkoutSchema } from "../schemas/workoutSchema.js";
 
 const getPlans = async (req: Request, res: Response) => {
     const userId = req.user?.id ?? null;
@@ -57,6 +59,17 @@ const getPlanDay = async (req: Request, res: Response) => {
         statusCode: 200,
         message: "Plan day fetched successfully",
         data: planDay,
+    });
+};
+
+const replacePlanDayWorkout = async (req: Request, res: Response) => {
+    const { id, dayNumber } = planDayParamsSchema.parse(req.params);
+    const workout = replaceWorkoutSchema.parse(req.body);
+    const result = await replacePlanDayWorkoutService(id, dayNumber, req.user!.id, workout);
+    return sendResponse(res, {
+        statusCode: 200,
+        message: "Plan day workout updated successfully",
+        data: result,
     });
 };
 
@@ -181,6 +194,7 @@ export {
     getPlans,
     getPlanById,
     getPlanDay,
+    replacePlanDayWorkout,
     createPlan,
     updatePlan,
     deletePlan,
