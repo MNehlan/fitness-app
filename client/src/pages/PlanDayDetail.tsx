@@ -27,6 +27,8 @@ const PlanDayDetail = () => {
   const savingRef = useRef(false);
   const [editError, setEditError] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const [refreshError, setRefreshError] = useState<{ routeKey: string; message: string } | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
 
   const [dayResult, setDayResult] = useState<{
     routeKey: string;
@@ -45,6 +47,23 @@ const PlanDayDetail = () => {
           ? 'Day number must be a positive whole number.'
           : null;
   const loading = validParams && !detail && !fetchError;
+
+  const refreshPlanDay = async () => {
+    if (!id) return false;
+    setRefreshing(true);
+    try {
+      const refreshed = await api.get<{ data: PlanDayDetailResponse }>(`/plans/${id}/days/${dayNumber}`);
+      setDayResult({ routeKey, detail: refreshed.data.data });
+      setRefreshError(null);
+      return true;
+    } catch (error) {
+      const message = getApiErrorMessage(error, 'Workout was updated, but this day could not be refreshed.');
+      setRefreshError({ routeKey, message });
+      return false;
+    } finally {
+      setRefreshing(false);
+    }
+  };
 
   const startEditing = async () => {
     if (!detail?.plan.is_owner || !detail.workout || exerciseLoading || savingRef.current) return;
@@ -81,11 +100,8 @@ const PlanDayDetail = () => {
       await replacePlanDayWorkout(id, dayNumber, request);
       setEditing(false);
       toast.success('Workout exercises updated for this plan day.');
-      try {
-        const refreshed = await api.get<{ data: PlanDayDetailResponse }>(`/plans/${id}/days/${dayNumber}`);
-        setDayResult({ routeKey, detail: refreshed.data.data });
-      } catch (refreshError) {
-        toast.error(getApiErrorMessage(refreshError, 'Workout was updated, but this day could not be refreshed.'));
+      if (!(await refreshPlanDay())) {
+        toast.error('The workout was saved, but the displayed day could not be refreshed.');
       }
       return true;
     } catch (error) {
@@ -171,6 +187,20 @@ const PlanDayDetail = () => {
       <Link to={`/plans/${id}`} className="inline-flex text-sm font-medium text-primary hover:underline">
         ← Back to Plan Schedule
       </Link>
+
+      {refreshError?.routeKey === routeKey && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-md bg-error/10 px-4 py-3 text-sm text-error" role="alert">
+          <span>{refreshError.message} The workout save succeeded; the details shown may be out of date.</span>
+          <button
+            type="button"
+            onClick={() => void refreshPlanDay()}
+            disabled={refreshing}
+            className="rounded-md border border-error px-3 py-1.5 font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-error disabled:cursor-not-allowed disabled:opacity-60"
+          >
+            {refreshing ? 'Refreshing…' : 'Retry refresh'}
+          </button>
+        </div>
+      )}
 
       <header>
         <p className="text-sm font-medium text-text-secondary">{detail.plan.name}</p>

@@ -203,6 +203,35 @@ describe("PlanDayDetail page", () => {
     expect(screen.queryByRole("button", { name: "Edit exercises" })).toBeInTheDocument();
   });
 
+  it("keeps a successful save successful and allows retry when refreshing the day fails", async () => {
+    const user = userEvent.setup();
+    const savedDay = {
+      ...workoutDay,
+      workout: { ...workoutDay.workout, name: "Saved plan workout" },
+    };
+    let dayRequests = 0;
+    apiGet.mockImplementation((url: string) => {
+      if (url === "/exercises") return Promise.resolve(response(exerciseLibrary));
+      dayRequests += 1;
+      if (dayRequests === 2) return Promise.reject(new Error("temporary refresh failure"));
+      return Promise.resolve(response(dayRequests === 1 ? workoutDay : savedDay));
+    });
+
+    renderDay();
+    await screen.findByRole("heading", { name: "Strength day" });
+    await user.click(screen.getByRole("button", { name: "Edit exercises" }));
+    await screen.findByRole("textbox", { name: /Name/ });
+    await user.click(screen.getByRole("button", { name: "Save workout" }));
+
+    expect(await screen.findByText(/workout save succeeded/)).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Strength day" })).toBeInTheDocument();
+    expect(await screen.findByText("Workout exercises updated for this plan day.")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Retry refresh" }));
+    expect(await screen.findByRole("heading", { name: "Saved plan workout" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Retry refresh" })).not.toBeInTheDocument();
+  });
+
   it("preserves the edit draft after a failed save and prevents duplicate submissions", async () => {
     const user = userEvent.setup();
     const pending = deferred<ReturnType<typeof response>>();
