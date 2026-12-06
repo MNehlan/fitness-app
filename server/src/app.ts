@@ -12,6 +12,7 @@ import planRoutes from "./routes/planRoutes.js";
 import errorMiddleware from "./middleware/errorMiddleware.js";
 import AppError from "./utils/AppError.js";
 import { env } from "./config/env.js";
+import originMiddleware from "./middleware/originMiddleware.js";
 
 const app = express();
 
@@ -24,6 +25,7 @@ app.use(
 );
 app.use(express.json());
 app.use(cookieParser());
+app.use(originMiddleware);
 
 // API routes
 app.use("/api/auth", authRoutes);
