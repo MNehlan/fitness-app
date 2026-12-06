@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import jwt from "jsonwebtoken";
 import { describe, expect, it } from "vitest";
 import app from "../src/app.js";
+import { requestAgentWithOrigin, requestWithOrigin } from "./request.js";
 import pool from "../src/db.js";
 import { env } from "../src/config/env.js";
 
@@ -112,7 +113,7 @@ describe("workout API integration", () => {
     try {
       exercises = await Promise.all(["Atomic A", "Atomic B", "Atomic C"].map((name) => makeExercise(null, name)));
       const { workoutId } = await makeWorkout(user.id, [{ exerciseId: exercises[0] }, { exerciseId: exercises[1] }], "Before replace");
-      const response = await request(app).put(`/api/workouts/${workoutId}`).set("Cookie", user.cookie).send({
+      const response = await requestWithOrigin(app).put(`/api/workouts/${workoutId}`).set("Cookie", user.cookie).send({
         name: "  After replace  ",
         difficulty: "hard",
         exercises: [
@@ -151,7 +152,7 @@ describe("workout API integration", () => {
       const otherWorkoutId = (await makeWorkout(other.id, [{ exerciseId }])).workoutId;
       const body = { name: "Attempt", difficulty: "easy", exercises: [{ exerciseId, sets: [{ reps: 3 }] }] };
       for (const id of [sharedWorkoutId, otherWorkoutId, randomUUID()]) {
-        const denied = await request(app).put(`/api/workouts/${id}`).set("Cookie", user.cookie).send(body);
+        const denied = await requestWithOrigin(app).put(`/api/workouts/${id}`).set("Cookie", user.cookie).send(body);
         expect(denied.status).toBe(404);
         expect(denied.body.message).toBe("Workout not found");
       }
@@ -178,7 +179,7 @@ describe("workout API integration", () => {
       const { workoutId } = await makeWorkout(user.id, [{ exerciseId, sets: [{ reps: 8, weight: 12 }] }], "Original");
       const beforeMetadata = await pool.query("SELECT name, difficulty, updated_at FROM workouts WHERE id = $1", [workoutId]);
       const beforeState = await stateForWorkout(workoutId);
-      expectValidationError(await request(app).put(`/api/workouts/${workoutId}`).set("Cookie", user.cookie).send(body));
+      expectValidationError(await requestWithOrigin(app).put(`/api/workouts/${workoutId}`).set("Cookie", user.cookie).send(body));
       expect((await pool.query("SELECT name, difficulty, updated_at FROM workouts WHERE id = $1", [workoutId])).rows).toEqual(beforeMetadata.rows);
       expect((await stateForWorkout(workoutId)).rows).toEqual(beforeState.rows);
     } finally {
@@ -197,7 +198,7 @@ describe("workout API integration", () => {
       const { workoutId } = await makeWorkout(user.id, [{ exerciseId: existingExercise }], "Original");
       const beforeMetadata = await pool.query("SELECT name, difficulty, updated_at FROM workouts WHERE id = $1", [workoutId]);
       const beforeState = await stateForWorkout(workoutId);
-      const response = await request(app).put(`/api/workouts/${workoutId}`).set("Cookie", user.cookie).send({
+      const response = await requestWithOrigin(app).put(`/api/workouts/${workoutId}`).set("Cookie", user.cookie).send({
         name: "Changed", difficulty: "hard", exercises: [{ exerciseId: privateExercise, sets: [{ reps: 10 }] }],
       });
       expect(response.status).toBe(404);
@@ -312,7 +313,7 @@ describe("workout API integration", () => {
     try {
       sharedExercise = await makeExercise(null, "Create Shared Exercise");
       ownExercise = await makeExercise(user.id, "Create Owned Exercise");
-      const response = await request(app).post("/api/workouts").set("Cookie", user.cookie).send({
+      const response = await requestWithOrigin(app).post("/api/workouts").set("Cookie", user.cookie).send({
         name: "  Integration Workout  ",
         exercises: [
           { exerciseId: sharedExercise, sets: [{ reps: 12 }, { reps: 8, weight: 15.5 }] },
@@ -352,7 +353,7 @@ describe("workout API integration", () => {
     const user = await makeUser();
     try {
       const before = await pool.query<{ count: number }>("SELECT COUNT(*)::int AS count FROM workouts WHERE user_id = $1", [user.id]);
-      expectValidationError(await request(app).post("/api/workouts").set("Cookie", user.cookie).send(body));
+      expectValidationError(await requestWithOrigin(app).post("/api/workouts").set("Cookie", user.cookie).send(body));
       const after = await pool.query<{ count: number }>("SELECT COUNT(*)::int AS count FROM workouts WHERE user_id = $1", [user.id]);
       expect(after.rows[0].count).toBe(before.rows[0].count);
     } finally {
@@ -367,7 +368,7 @@ describe("workout API integration", () => {
     try {
       privateExercise = await makeExercise(other.id);
       const before = await pool.query<{ count: number }>("SELECT COUNT(*)::int AS count FROM workouts WHERE user_id = $1", [user.id]);
-      const response = await request(app).post("/api/workouts").set("Cookie", user.cookie).send({
+      const response = await requestWithOrigin(app).post("/api/workouts").set("Cookie", user.cookie).send({
         name: "Must Roll Back", exercises: [{ exerciseId: privateExercise, sets: [{ reps: 5 }] }],
       });
       expect(response.status).toBe(404);
@@ -385,10 +386,10 @@ describe("workout API integration", () => {
     try {
       exerciseId = await makeExercise(null);
       const { workoutId } = await makeWorkout(user.id, [{ exerciseId }], "Before Update");
-      const nameUpdate = await request(app).patch(`/api/workouts/${workoutId}`).set("Cookie", user.cookie).send({ name: "  After Update  " });
+      const nameUpdate = await requestWithOrigin(app).patch(`/api/workouts/${workoutId}`).set("Cookie", user.cookie).send({ name: "  After Update  " });
       expect(nameUpdate.status).toBe(200);
       expect(nameUpdate.body.data.name).toBe("After Update");
-      const difficultyUpdate = await request(app).patch(`/api/workouts/${workoutId}`).set("Cookie", user.cookie).send({ difficulty: "hard" });
+      const difficultyUpdate = await requestWithOrigin(app).patch(`/api/workouts/${workoutId}`).set("Cookie", user.cookie).send({ difficulty: "hard" });
       expect(difficultyUpdate.status).toBe(200);
       expect(difficultyUpdate.body.data).toMatchObject({ name: "After Update", difficulty: "hard" });
       const persisted = await pool.query<{ name: string; difficulty: string }>("SELECT name, difficulty FROM workouts WHERE id = $1", [workoutId]);
@@ -410,7 +411,7 @@ describe("workout API integration", () => {
       exerciseId = await makeExercise(null);
       const { workoutId } = await makeWorkout(user.id, [{ exerciseId }]);
       const before = await pool.query("SELECT name, difficulty, updated_at FROM workouts WHERE id = $1", [workoutId]);
-      expectValidationError(await request(app).patch(`/api/workouts/${workoutId}`).set("Cookie", user.cookie).send(body));
+      expectValidationError(await requestWithOrigin(app).patch(`/api/workouts/${workoutId}`).set("Cookie", user.cookie).send(body));
       const after = await pool.query("SELECT name, difficulty, updated_at FROM workouts WHERE id = $1", [workoutId]);
       expect(after.rows).toEqual(before.rows);
     } finally {
@@ -429,7 +430,7 @@ describe("workout API integration", () => {
       sharedWorkout = (await makeWorkout(null, [{ exerciseId }], "Shared Protected" )).workoutId;
       otherWorkout = (await makeWorkout(other.id, [{ exerciseId }], "Other Protected" )).workoutId;
       for (const id of [sharedWorkout, otherWorkout, randomUUID()]) {
-        const response = await request(app).patch(`/api/workouts/${id}`).set("Cookie", user.cookie).send({ name: "Attempted" });
+        const response = await requestWithOrigin(app).patch(`/api/workouts/${id}`).set("Cookie", user.cookie).send({ name: "Attempted" });
         expect(response.status).toBe(404);
         expect(response.body.message).toBe("Workout not found");
       }
@@ -437,7 +438,7 @@ describe("workout API integration", () => {
       expect(rows.rows).toEqual(expect.arrayContaining([
         { id: sharedWorkout, name: "Shared Protected" }, { id: otherWorkout, name: "Other Protected" },
       ]));
-      expectValidationError(await request(app).patch("/api/workouts/not-a-uuid").set("Cookie", user.cookie).send({ name: "Valid" }));
+      expectValidationError(await requestWithOrigin(app).patch("/api/workouts/not-a-uuid").set("Cookie", user.cookie).send({ name: "Valid" }));
     } finally {
       await cleanup([user, other], [sharedWorkout].filter((id): id is string => !!id), [exerciseId].filter((id): id is string => !!id));
     }
@@ -451,7 +452,7 @@ describe("workout API integration", () => {
       sharedExercise = await makeExercise(null, "Added Exercise");
       baseExercise = await makeExercise(user.id, "Base Exercise");
       const { workoutId } = await makeWorkout(user.id, [{ exerciseId: baseExercise }]);
-      const response = await request(app).post(`/api/workouts/${workoutId}/exercises`).set("Cookie", user.cookie).send({
+      const response = await requestWithOrigin(app).post(`/api/workouts/${workoutId}/exercises`).set("Cookie", user.cookie).send({
         exerciseId: sharedExercise, sets: [{ reps: 10 }, { reps: 7, weight: 22.5 }],
       });
       expect(response.status).toBe(201);
@@ -477,10 +478,10 @@ describe("workout API integration", () => {
       privateExercise = await makeExercise(other.id);
       const { workoutId } = await makeWorkout(user.id, [{ exerciseId: sharedExercise }]);
       const before = await stateForWorkout(workoutId);
-      const duplicate = await request(app).post(`/api/workouts/${workoutId}/exercises`).set("Cookie", user.cookie).send({ exerciseId: sharedExercise, sets: [{ reps: 5 }] });
+      const duplicate = await requestWithOrigin(app).post(`/api/workouts/${workoutId}/exercises`).set("Cookie", user.cookie).send({ exerciseId: sharedExercise, sets: [{ reps: 5 }] });
       expect(duplicate.status).toBe(409);
       expect(duplicate.body.message).toBe("Exercise already exists in this workout");
-      const inaccessible = await request(app).post(`/api/workouts/${workoutId}/exercises`).set("Cookie", user.cookie).send({ exerciseId: privateExercise, sets: [{ reps: 5 }] });
+      const inaccessible = await requestWithOrigin(app).post(`/api/workouts/${workoutId}/exercises`).set("Cookie", user.cookie).send({ exerciseId: privateExercise, sets: [{ reps: 5 }] });
       expect(inaccessible.status).toBe(404);
       expect(inaccessible.body.message).toBe("Exercise not found");
       expect((await stateForWorkout(workoutId)).rows).toEqual(before.rows);
@@ -499,11 +500,11 @@ describe("workout API integration", () => {
       const before = await stateForWorkout(otherWorkoutId);
       const body = { exerciseId: sharedExercise, sets: [{ reps: 5 }] };
 
-      const missing = await request(app).post(`/api/workouts/${randomUUID()}/exercises`).set("Cookie", user.cookie).send(body);
+      const missing = await requestWithOrigin(app).post(`/api/workouts/${randomUUID()}/exercises`).set("Cookie", user.cookie).send(body);
       expect(missing.status).toBe(404);
       expect(missing.body.message).toBe("Workout not found");
 
-      const inaccessible = await request(app).post(`/api/workouts/${otherWorkoutId}/exercises`).set("Cookie", user.cookie).send(body);
+      const inaccessible = await requestWithOrigin(app).post(`/api/workouts/${otherWorkoutId}/exercises`).set("Cookie", user.cookie).send(body);
       expect(inaccessible.status).toBe(404);
       expect(inaccessible.body.message).toBe("Workout not found");
       expect((await stateForWorkout(otherWorkoutId)).rows).toEqual(before.rows);
@@ -524,7 +525,7 @@ describe("workout API integration", () => {
     try {
       exerciseId = await makeExercise(null);
       const { workoutId } = await makeWorkout(user.id, [{ exerciseId }]);
-      expectValidationError(await request(app).post(`/api/workouts/${workoutId}/exercises`).set("Cookie", user.cookie).send(body));
+      expectValidationError(await requestWithOrigin(app).post(`/api/workouts/${workoutId}/exercises`).set("Cookie", user.cookie).send(body));
     } finally {
       await cleanup([user], [], [exerciseId].filter((id): id is string => !!id));
     }
@@ -540,7 +541,7 @@ describe("workout API integration", () => {
       }]);
       const before = await stateForWorkout(workoutId);
       const ids = before.rows.map((row) => row.set_id);
-      const response = await request(app).put(`/api/workouts/${workoutId}/exercises/${associationIds[0]}/sets`)
+      const response = await requestWithOrigin(app).put(`/api/workouts/${workoutId}/exercises/${associationIds[0]}/sets`)
         .set("Cookie", user.cookie).send({ sets: [
           { id: ids[2], reps: 9, weight: 20 }, { id: ids[0], reps: 4 }, { reps: 3, weight: 0 },
         ] });
@@ -567,7 +568,7 @@ describe("workout API integration", () => {
       exerciseId = await makeExercise(null);
       const { workoutId, associationIds } = await makeWorkout(user.id, [{ exerciseId, sets: [{ reps: 5 }, { reps: 6 }] }]);
       const before = await stateForWorkout(workoutId);
-      expectValidationError(await request(app).put(`/api/workouts/${workoutId}/exercises/${associationIds[0]}/sets`).set("Cookie", user.cookie).send(body));
+      expectValidationError(await requestWithOrigin(app).put(`/api/workouts/${workoutId}/exercises/${associationIds[0]}/sets`).set("Cookie", user.cookie).send(body));
       expect((await stateForWorkout(workoutId)).rows).toEqual(before.rows);
     } finally {
       await cleanup([user], [], [exerciseId].filter((id): id is string => !!id));
@@ -585,7 +586,7 @@ describe("workout API integration", () => {
       const { workoutId, associationIds } = await makeWorkout(user.id, [{ exerciseId: exercise1 }, { exerciseId: exercise2 }]);
       const before = await stateForWorkout(workoutId);
       const foreignSetId = before.rows.find((row) => row.workout_exercise_id === associationIds[1])!.set_id;
-      const response = await request(app).put(`/api/workouts/${workoutId}/exercises/${associationIds[0]}/sets`).set("Cookie", user.cookie)
+      const response = await requestWithOrigin(app).put(`/api/workouts/${workoutId}/exercises/${associationIds[0]}/sets`).set("Cookie", user.cookie)
         .send({ sets: [{ id: foreignSetId, reps: 99 }] });
       expect(response.status).toBe(404);
       expect(response.body.message).toBe("One or more sets not found");
@@ -593,7 +594,7 @@ describe("workout API integration", () => {
 
       const otherWorkout = (await makeWorkout(other.id, [{ exerciseId: exercise1 }])).workoutId;
       const otherState = await stateForWorkout(otherWorkout);
-      const denied = await request(app).put(`/api/workouts/${otherWorkout}/exercises/${otherState.rows[0].workout_exercise_id}/sets`)
+      const denied = await requestWithOrigin(app).put(`/api/workouts/${otherWorkout}/exercises/${otherState.rows[0].workout_exercise_id}/sets`)
         .set("Cookie", user.cookie).send({ sets: [{ reps: 8 }] });
       expect(denied.status).toBe(404);
       expect(denied.body.message).toBe("Workout not found");
@@ -616,19 +617,19 @@ describe("workout API integration", () => {
       const ownedBefore = await stateForWorkout(owned.workoutId);
       const replacement = { sets: [{ reps: 10 }] };
 
-      const sharedResponse = await request(app)
+      const sharedResponse = await requestWithOrigin(app)
         .put(`/api/workouts/${shared.workoutId}/exercises/${shared.associationIds[0]}/sets`)
         .set("Cookie", user.cookie).send(replacement);
       expect(sharedResponse.status).toBe(404);
       expect(sharedResponse.body.message).toBe("Workout not found");
 
-      const missingWorkout = await request(app)
+      const missingWorkout = await requestWithOrigin(app)
         .put(`/api/workouts/${randomUUID()}/exercises/${owned.associationIds[0]}/sets`)
         .set("Cookie", user.cookie).send(replacement);
       expect(missingWorkout.status).toBe(404);
       expect(missingWorkout.body.message).toBe("Workout not found");
 
-      const missingAssociation = await request(app)
+      const missingAssociation = await requestWithOrigin(app)
         .put(`/api/workouts/${owned.workoutId}/exercises/${randomUUID()}/sets`)
         .set("Cookie", user.cookie).send(replacement);
       expect(missingAssociation.status).toBe(404);
@@ -649,11 +650,11 @@ describe("workout API integration", () => {
       exercises = await Promise.all(["A", "B", "C"].map((name) => makeExercise(null, `Reorder ${name}`)));
       const { workoutId, associationIds } = await makeWorkout(user.id, exercises.map((exerciseId) => ({ exerciseId })));
       const reordered = [associationIds[2], associationIds[0], associationIds[1]];
-      const response = await request(app).put(`/api/workouts/${workoutId}/exercises/reorder`).set("Cookie", user.cookie).send({ workoutExerciseIds: reordered });
+      const response = await requestWithOrigin(app).put(`/api/workouts/${workoutId}/exercises/reorder`).set("Cookie", user.cookie).send({ workoutExerciseIds: reordered });
       expect(response.status).toBe(200);
       let state = await stateForWorkout(workoutId);
       expect(state.rows.filter((row) => row.set_number === 1).map((row) => [row.workout_exercise_id, row.position])).toEqual(reordered.map((id, index) => [id, index + 1]));
-      const unchanged = await request(app).put(`/api/workouts/${workoutId}/exercises/reorder`).set("Cookie", user.cookie).send({ workoutExerciseIds: reordered });
+      const unchanged = await requestWithOrigin(app).put(`/api/workouts/${workoutId}/exercises/reorder`).set("Cookie", user.cookie).send({ workoutExerciseIds: reordered });
       expect(unchanged.status).toBe(200);
       expect(unchanged.body.data.message).toBe("Exercise order is already up to date");
       state = await stateForWorkout(workoutId);
@@ -675,12 +676,12 @@ describe("workout API integration", () => {
       const sharedBefore = await stateForWorkout(shared.workoutId);
       const ownedBefore = await stateForWorkout(owned.workoutId);
 
-      const sharedResponse = await request(app).put(`/api/workouts/${shared.workoutId}/exercises/reorder`)
+      const sharedResponse = await requestWithOrigin(app).put(`/api/workouts/${shared.workoutId}/exercises/reorder`)
         .set("Cookie", user.cookie).send({ workoutExerciseIds: [...shared.associationIds].reverse() });
       expect(sharedResponse.status).toBe(404);
       expect(sharedResponse.body.message).toBe("Workout not found");
 
-      const missing = await request(app).put(`/api/workouts/${randomUUID()}/exercises/reorder`)
+      const missing = await requestWithOrigin(app).put(`/api/workouts/${randomUUID()}/exercises/reorder`)
         .set("Cookie", user.cookie).send({ workoutExerciseIds: owned.associationIds });
       expect(missing.status).toBe(404);
       expect(missing.body.message).toBe("Workout not found");
@@ -702,7 +703,7 @@ describe("workout API integration", () => {
     try {
       exerciseId = await makeExercise(null);
       const { workoutId } = await makeWorkout(user.id, [{ exerciseId }]);
-      expectValidationError(await request(app).put(`/api/workouts/${workoutId}/exercises/reorder`).set("Cookie", user.cookie).send(body));
+      expectValidationError(await requestWithOrigin(app).put(`/api/workouts/${workoutId}/exercises/reorder`).set("Cookie", user.cookie).send(body));
     } finally {
       await cleanup([user], [], [exerciseId].filter((id): id is string => !!id));
     }
@@ -715,10 +716,10 @@ describe("workout API integration", () => {
       exercises = await Promise.all(["A", "B", "C"].map((name) => makeExercise(null, `Guard ${name}`)));
       const { workoutId, associationIds } = await makeWorkout(user.id, exercises.map((exerciseId) => ({ exerciseId })));
       const before = await stateForWorkout(workoutId);
-      const incomplete = await request(app).put(`/api/workouts/${workoutId}/exercises/reorder`).set("Cookie", user.cookie).send({ workoutExerciseIds: associationIds.slice(0, 2) });
+      const incomplete = await requestWithOrigin(app).put(`/api/workouts/${workoutId}/exercises/reorder`).set("Cookie", user.cookie).send({ workoutExerciseIds: associationIds.slice(0, 2) });
       expect(incomplete.status).toBe(400);
       expect(incomplete.body.message).toBe("All workout exercises must be included");
-      const foreign = await request(app).put(`/api/workouts/${workoutId}/exercises/reorder`).set("Cookie", user.cookie).send({ workoutExerciseIds: [associationIds[0], associationIds[1], randomUUID()] });
+      const foreign = await requestWithOrigin(app).put(`/api/workouts/${workoutId}/exercises/reorder`).set("Cookie", user.cookie).send({ workoutExerciseIds: [associationIds[0], associationIds[1], randomUUID()] });
       expect(foreign.status).toBe(404);
       expect((await stateForWorkout(workoutId)).rows).toEqual(before.rows);
     } finally {
@@ -732,7 +733,7 @@ describe("workout API integration", () => {
     try {
       exercises = await Promise.all(["A", "B", "C", "D"].map((name) => makeExercise(null, `Remove ${name}`)));
       const { workoutId, associationIds } = await makeWorkout(user.id, exercises.map((exerciseId, index) => ({ exerciseId, sets: [{ reps: index + 5 }, { reps: index + 7 }] })));
-      const response = await request(app).delete(`/api/workouts/${workoutId}/exercises`).set("Cookie", user.cookie).send({ workoutExerciseIds: [associationIds[1], associationIds[3]] });
+      const response = await requestWithOrigin(app).delete(`/api/workouts/${workoutId}/exercises`).set("Cookie", user.cookie).send({ workoutExerciseIds: [associationIds[1], associationIds[3]] });
       expect(response.status).toBe(200);
       expect(response.body.data).toMatchObject({ deletedWorkoutExerciseIds: [associationIds[1], associationIds[3]], remainingExerciseCount: 2 });
       const state = await stateForWorkout(workoutId);
@@ -755,7 +756,7 @@ describe("workout API integration", () => {
       exercises = await Promise.all(["A", "B"].map((name) => makeExercise(null, `Keep ${name}`)));
       const { workoutId, associationIds } = await makeWorkout(user.id, exercises.map((exerciseId) => ({ exerciseId, sets: [{ reps: 5 }, { reps: 8 }] })));
       const before = await stateForWorkout(workoutId);
-      const response = await request(app).delete(`/api/workouts/${workoutId}/exercises`).set("Cookie", user.cookie).send({ workoutExerciseIds: associationIds });
+      const response = await requestWithOrigin(app).delete(`/api/workouts/${workoutId}/exercises`).set("Cookie", user.cookie).send({ workoutExerciseIds: associationIds });
       expect(response.status).toBe(400);
       expect(response.body.message).toBe("A workout must contain at least one exercise");
       expect((await stateForWorkout(workoutId)).rows).toEqual(before.rows);
@@ -774,7 +775,7 @@ describe("workout API integration", () => {
     try {
       exercises = await Promise.all([makeExercise(null), makeExercise(null)]);
       const { workoutId } = await makeWorkout(user.id, exercises.map((exerciseId) => ({ exerciseId })));
-      expectValidationError(await request(app).delete(`/api/workouts/${workoutId}/exercises`).set("Cookie", user.cookie).send(body));
+      expectValidationError(await requestWithOrigin(app).delete(`/api/workouts/${workoutId}/exercises`).set("Cookie", user.cookie).send(body));
     } finally {
       await cleanup([user], [], exercises);
     }
@@ -787,7 +788,7 @@ describe("workout API integration", () => {
       exercises = await Promise.all(["A", "B"].map((name) => makeExercise(null, `No Partial ${name}`)));
       const { workoutId, associationIds } = await makeWorkout(user.id, exercises.map((exerciseId) => ({ exerciseId })));
       const before = await stateForWorkout(workoutId);
-      const response = await request(app).delete(`/api/workouts/${workoutId}/exercises`).set("Cookie", user.cookie).send({ workoutExerciseIds: [associationIds[0], randomUUID()] });
+      const response = await requestWithOrigin(app).delete(`/api/workouts/${workoutId}/exercises`).set("Cookie", user.cookie).send({ workoutExerciseIds: [associationIds[0], randomUUID()] });
       expect(response.status).toBe(404);
       expect(response.body.message).toBe("One or more exercises were not found in this workout");
       expect((await stateForWorkout(workoutId)).rows).toEqual(before.rows);
@@ -807,12 +808,12 @@ describe("workout API integration", () => {
       const owned = await makeWorkout(user.id, exercises.slice(2).map((exerciseId) => ({ exerciseId })));
       const sharedBefore = await stateForWorkout(shared.workoutId);
       const ownedBefore = await stateForWorkout(owned.workoutId);
-      const sharedResponse = await request(app).delete(`/api/workouts/${shared.workoutId}/exercises`)
+      const sharedResponse = await requestWithOrigin(app).delete(`/api/workouts/${shared.workoutId}/exercises`)
         .set("Cookie", user.cookie).send({ workoutExerciseIds: [shared.associationIds[0]] });
       expect(sharedResponse.status).toBe(404);
       expect(sharedResponse.body.message).toBe("Workout not found");
 
-      const missing = await request(app).delete(`/api/workouts/${randomUUID()}/exercises`)
+      const missing = await requestWithOrigin(app).delete(`/api/workouts/${randomUUID()}/exercises`)
         .set("Cookie", user.cookie).send({ workoutExerciseIds: owned.associationIds.slice(0, 1) });
       expect(missing.status).toBe(404);
       expect(missing.body.message).toBe("Workout not found");
@@ -837,7 +838,7 @@ describe("workout API integration", () => {
       const planId = plan.rows[0]!.id;
       await pool.query("INSERT INTO plan_workouts (plan_id, workout_id, day_number) VALUES ($1, $2, $3)", [planId, workoutId, 1]);
 
-      const response = await request(app).delete(`/api/workouts/${workoutId}`).set("Cookie", user.cookie);
+      const response = await requestWithOrigin(app).delete(`/api/workouts/${workoutId}`).set("Cookie", user.cookie);
       expect(response.status).toBe(200);
       expect(response.body).toMatchObject({ success: true, message: "Workout deleted successfully" });
       const [workout, associations, sets, planLink, exercisesStillExist, planStillExists] = await Promise.all([
@@ -869,13 +870,13 @@ describe("workout API integration", () => {
       sharedWorkout = (await makeWorkout(null, [{ exerciseId: sharedExercise }])).workoutId;
       const otherWorkout = (await makeWorkout(other.id, [{ exerciseId: sharedExercise }])).workoutId;
       for (const id of [sharedWorkout, otherWorkout, randomUUID()]) {
-        const response = await request(app).delete(`/api/workouts/${id}`).set("Cookie", user.cookie);
+        const response = await requestWithOrigin(app).delete(`/api/workouts/${id}`).set("Cookie", user.cookie);
         expect(response.status).toBe(404);
         expect(response.body.message).toBe("Workout not found");
       }
       const existing = await pool.query<{ id: string }>("SELECT id FROM workouts WHERE id = ANY($1::uuid[])", [[sharedWorkout, otherWorkout]]);
       expect(existing.rows.map((row) => row.id).sort()).toEqual([sharedWorkout, otherWorkout].sort());
-      expectValidationError(await request(app).delete("/api/workouts/not-a-uuid").set("Cookie", user.cookie));
+      expectValidationError(await requestWithOrigin(app).delete("/api/workouts/not-a-uuid").set("Cookie", user.cookie));
     } finally {
       await cleanup([user, other], [sharedWorkout].filter((id): id is string => !!id), [sharedExercise].filter((id): id is string => !!id));
     }

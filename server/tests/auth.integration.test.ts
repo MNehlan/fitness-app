@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import jwt from "jsonwebtoken";
 import { describe, expect, it } from "vitest";
 import app from "../src/app.js";
+import { requestAgentWithOrigin, requestWithOrigin } from "./request.js";
 import pool from "../src/db.js";
 import { env } from "../src/config/env.js";
 
@@ -10,7 +11,7 @@ const uniqueEmail = () => `test-${randomUUID()}@example.invalid`;
 const validPassword = "test-password-123";
 
 const registerUser = async (email = uniqueEmail(), name = "Integration Test") => {
-  const response = await request(app).post("/api/auth/register").send({
+  const response = await requestWithOrigin(app).post("/api/auth/register").send({
     name,
     email,
     password: validPassword,
@@ -26,7 +27,7 @@ const tokenCookie = (response: request.Response) =>
 
 describe("cookie authentication", () => {
   it("rejects unauthenticated plan creation", async () => {
-    const response = await request(app).post("/api/plans").send({});
+    const response = await requestWithOrigin(app).post("/api/plans").send({});
     expect(response.status).toBe(401);
     expect(response.body).toMatchObject({
       success: false,
@@ -37,7 +38,7 @@ describe("cookie authentication", () => {
   it("registers and uses the cookie session to create a plan", async () => {
     const email = `test-${randomUUID()}@example.invalid`;
     try {
-      const agent = request.agent(app);
+      const agent = requestAgentWithOrigin(app);
       const registration = await agent.post("/api/auth/register").send({
         name: "Integration Test",
         email,
@@ -71,7 +72,7 @@ describe("cookie authentication", () => {
   it("registers with a normalized email and trimmed name and sets a token cookie", async () => {
     const email = uniqueEmail();
     try {
-      const response = await request(app).post("/api/auth/register").send({
+      const response = await requestWithOrigin(app).post("/api/auth/register").send({
         name: "  Integration Test  ",
         email: email.toUpperCase(),
         password: validPassword,
@@ -97,7 +98,7 @@ describe("cookie authentication", () => {
     ["short password", { name: "Valid Name", email: uniqueEmail(), password: "short" }],
     ["invalid name", { name: "   ", email: uniqueEmail(), password: validPassword }],
   ])("rejects registration with %s", async (_caseName, body) => {
-    const response = await request(app).post("/api/auth/register").send(body);
+    const response = await requestWithOrigin(app).post("/api/auth/register").send(body);
     expect(response.status).toBe(400);
     expect(response.body).toMatchObject({ success: false, message: "Validation failed" });
     expect(response.body.errors).toEqual(expect.any(Array));
@@ -106,14 +107,14 @@ describe("cookie authentication", () => {
   it("rejects registration with a duplicate email", async () => {
     const email = uniqueEmail();
     try {
-      const initial = await request(app).post("/api/auth/register").send({
+      const initial = await requestWithOrigin(app).post("/api/auth/register").send({
         name: "First User",
         email,
         password: validPassword,
       });
       expect(initial.status).toBe(201);
 
-      const duplicate = await request(app).post("/api/auth/register").send({
+      const duplicate = await requestWithOrigin(app).post("/api/auth/register").send({
         name: "Second User",
         email,
         password: validPassword,
@@ -133,7 +134,7 @@ describe("cookie authentication", () => {
     const oldEmail = env.DEMO_USER_EMAIL;
     try {
       env.DEMO_USER_EMAIL = email;
-      const response = await request(app).post("/api/auth/register").send({
+      const response = await requestWithOrigin(app).post("/api/auth/register").send({
         name: "Reserved Address Attempt",
         email: email.toUpperCase(),
         password: validPassword,
@@ -152,14 +153,14 @@ describe("cookie authentication", () => {
   it("logs in and uses the returned cookie to retrieve the current user", async () => {
     const email = uniqueEmail();
     try {
-      const registration = await request(app).post("/api/auth/register").send({
+      const registration = await requestWithOrigin(app).post("/api/auth/register").send({
         name: "Login Test",
         email,
         password: validPassword,
       });
       expect(registration.status).toBe(201);
 
-      const agent = request.agent(app);
+      const agent = requestAgentWithOrigin(app);
       const login = await agent.post("/api/auth/login").send({ email, password: validPassword });
       expect(login.status).toBe(200);
       expect(login.body).toMatchObject({
@@ -184,18 +185,18 @@ describe("cookie authentication", () => {
   it("returns the same unauthorized message for unknown email and incorrect password", async () => {
     const email = uniqueEmail();
     try {
-      const registration = await request(app).post("/api/auth/register").send({
+      const registration = await requestWithOrigin(app).post("/api/auth/register").send({
         name: "Login Failure Test",
         email,
         password: validPassword,
       });
       expect(registration.status).toBe(201);
 
-      const unknownEmail = await request(app).post("/api/auth/login").send({
+      const unknownEmail = await requestWithOrigin(app).post("/api/auth/login").send({
         email: uniqueEmail(),
         password: validPassword,
       });
-      const incorrectPassword = await request(app).post("/api/auth/login").send({
+      const incorrectPassword = await requestWithOrigin(app).post("/api/auth/login").send({
         email,
         password: "incorrect-password",
       });
@@ -214,7 +215,7 @@ describe("cookie authentication", () => {
     ["missing password", { email: uniqueEmail() }],
     ["empty password", { email: uniqueEmail(), password: "" }],
   ])("rejects login with %s", async (_caseName, body) => {
-    const response = await request(app).post("/api/auth/login").send(body);
+    const response = await requestWithOrigin(app).post("/api/auth/login").send(body);
     expect(response.status).toBe(400);
     expect(response.body).toMatchObject({ success: false, message: "Validation failed" });
     expect(response.body.errors).toEqual(expect.any(Array));
@@ -226,7 +227,7 @@ describe("cookie authentication", () => {
       const { response: registration } = await registerUser(email, "Current User");
       expect(registration.status).toBe(201);
 
-      const agent = request.agent(app);
+      const agent = requestAgentWithOrigin(app);
       await agent.post("/api/auth/login").send({ email, password: validPassword });
       const response = await agent.get("/api/auth/me");
 
@@ -259,14 +260,14 @@ describe("cookie authentication", () => {
   it("logs out, clears the token cookie, and no longer authenticates /me", async () => {
     const email = uniqueEmail();
     try {
-      const registration = await request(app).post("/api/auth/register").send({
+      const registration = await requestWithOrigin(app).post("/api/auth/register").send({
         name: "Logout Test",
         email,
         password: validPassword,
       });
       expect(registration.status).toBe(201);
 
-      const agent = request.agent(app);
+      const agent = requestAgentWithOrigin(app);
       const login = await agent.post("/api/auth/login").send({ email, password: validPassword });
       expect(login.status).toBe(200);
       expect((await agent.get("/api/auth/me")).status).toBe(200);
@@ -290,8 +291,8 @@ describe("cookie authentication", () => {
     try {
       env.DEMO_USER_EMAIL = email;
       const [first, second] = await Promise.all([
-        request(app).post("/api/auth/demo-login"),
-        request(app).post("/api/auth/demo-login"),
+        requestWithOrigin(app).post("/api/auth/demo-login"),
+        requestWithOrigin(app).post("/api/auth/demo-login"),
       ]);
 
       expect(first.status).toBe(200);
@@ -319,7 +320,7 @@ describe("cookie authentication", () => {
       );
       env.DEMO_USER_EMAIL = email;
 
-      const response = await request(app).post("/api/auth/demo-login");
+      const response = await requestWithOrigin(app).post("/api/auth/demo-login");
       expect(response.status).toBe(200);
       expect(response.body.data).toEqual({
         id: existing.rows[0]!.id,
@@ -346,7 +347,7 @@ describe("cookie authentication", () => {
     const tooLongEmail = `${"d".repeat(270)}@example.invalid`;
     try {
       env.DEMO_USER_EMAIL = tooLongEmail;
-      const response = await request(app).post("/api/auth/demo-login");
+      const response = await requestWithOrigin(app).post("/api/auth/demo-login");
       expect(response.status).toBe(500);
       expect(tokenCookie(response)).toBeUndefined();
 
@@ -361,7 +362,7 @@ describe("cookie authentication", () => {
     const oldEmail = env.DEMO_USER_EMAIL;
     try {
       env.DEMO_USER_EMAIL = undefined;
-      const response = await request(app).post("/api/auth/demo-login");
+      const response = await requestWithOrigin(app).post("/api/auth/demo-login");
       expect(response.status).toBe(503);
       expect(tokenCookie(response)).toBeUndefined();
     } finally {
@@ -376,7 +377,7 @@ describe("cookie authentication", () => {
       env.DEMO_USER_EMAIL = email;
       let response;
       for (let attempt = 0; attempt < 20; attempt += 1) {
-        response = await request(app).post("/api/auth/demo-login");
+        response = await requestWithOrigin(app).post("/api/auth/demo-login");
         if (response.status === 429) break;
       }
       expect(response?.status).toBe(429);

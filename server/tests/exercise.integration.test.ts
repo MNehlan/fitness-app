@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import jwt from "jsonwebtoken";
 import { describe, expect, it } from "vitest";
 import app from "../src/app.js";
+import { requestAgentWithOrigin, requestWithOrigin } from "./request.js";
 import pool from "../src/db.js";
 import { env } from "../src/config/env.js";
 
@@ -84,7 +85,7 @@ describe("exercise API integration", () => {
     const user = await makeUser();
     let exerciseId: string | undefined;
     try {
-      const response = await request(app).post("/api/exercises").set("Cookie", user.cookie)
+      const response = await requestWithOrigin(app).post("/api/exercises").set("Cookie", user.cookie)
         .send({ name: "  New Integration Exercise  ", description: "  Notes  " });
       expect(response.status).toBe(201);
       expect(response.body).toMatchObject({ success: true, data: { name: "New Integration Exercise", description: "Notes" } });
@@ -104,7 +105,7 @@ describe("exercise API integration", () => {
   ])("creates a name at the %s boundary", async (_label, name) => {
     const user = await makeUser();
     try {
-      const response = await request(app).post("/api/exercises").set("Cookie", user.cookie).send({ name });
+      const response = await requestWithOrigin(app).post("/api/exercises").set("Cookie", user.cookie).send({ name });
       expect(response.status).toBe(201);
       expect(response.body.data.name).toBe(name);
     } finally {
@@ -119,14 +120,14 @@ describe("exercise API integration", () => {
   ])("rejects creation with %s", async (_label, body) => {
     const user = await makeUser();
     try {
-      expectValidationError(await request(app).post("/api/exercises").set("Cookie", user.cookie).send(body));
+      expectValidationError(await requestWithOrigin(app).post("/api/exercises").set("Cookie", user.cookie).send(body));
     } finally {
       await pool.query("DELETE FROM users WHERE email = $1", [user.email]);
     }
   });
 
   it("rejects anonymous exercise creation", async () => {
-    const response = await request(app).post("/api/exercises").send({ name: "Anonymous Exercise" });
+    const response = await requestWithOrigin(app).post("/api/exercises").send({ name: "Anonymous Exercise" });
     expect(response.status).toBe(401);
     expect(response.body).toMatchObject({ success: false, message: "Authentication required" });
   });
@@ -136,17 +137,17 @@ describe("exercise API integration", () => {
     let id: string | undefined;
     try {
       id = await makeExercise(user.id, "Before Update");
-      const both = await request(app).patch(`/api/exercises/${id}`).set("Cookie", user.cookie)
+      const both = await requestWithOrigin(app).patch(`/api/exercises/${id}`).set("Cookie", user.cookie)
         .send({ name: "After Update", description: "Changed description" });
       expect(both.status).toBe(200);
       expect(both.body.data).toMatchObject({ name: "After Update", description: "Changed description" });
 
-      const descriptionOnly = await request(app).patch(`/api/exercises/${id}`).set("Cookie", user.cookie)
+      const descriptionOnly = await requestWithOrigin(app).patch(`/api/exercises/${id}`).set("Cookie", user.cookie)
         .send({ description: "Description only" });
       expect(descriptionOnly.status).toBe(200);
       expect(descriptionOnly.body.data).toMatchObject({ name: "After Update", description: "Description only" });
 
-      const nameOnly = await request(app).patch(`/api/exercises/${id}`).set("Cookie", user.cookie)
+      const nameOnly = await requestWithOrigin(app).patch(`/api/exercises/${id}`).set("Cookie", user.cookie)
         .send({ name: "Name only" });
       expect(nameOnly.status).toBe(200);
       expect(nameOnly.body.data).toMatchObject({ name: "Name only", description: "Description only" });
@@ -170,7 +171,7 @@ describe("exercise API integration", () => {
     let id: string | undefined;
     try {
       id = await makeExercise(user.id);
-      expectValidationError(await request(app).patch(`/api/exercises/${id}`).set("Cookie", user.cookie).send(body));
+      expectValidationError(await requestWithOrigin(app).patch(`/api/exercises/${id}`).set("Cookie", user.cookie).send(body));
     } finally {
       await pool.query("DELETE FROM users WHERE email = $1", [user.email]);
     }
@@ -179,7 +180,7 @@ describe("exercise API integration", () => {
   it("rejects an invalid UUID on update", async () => {
     const user = await makeUser();
     try {
-      expectValidationError(await request(app).patch("/api/exercises/not-a-uuid").set("Cookie", user.cookie).send({ name: "Valid name" }));
+      expectValidationError(await requestWithOrigin(app).patch("/api/exercises/not-a-uuid").set("Cookie", user.cookie).send({ name: "Valid name" }));
     } finally {
       await pool.query("DELETE FROM users WHERE email = $1", [user.email]);
     }
@@ -194,7 +195,7 @@ describe("exercise API integration", () => {
       sharedId = await makeExercise(null, "Shared Update Guard");
       otherId = await makeExercise(other.id, "Other Update Guard");
       for (const id of [sharedId, otherId, randomUUID()]) {
-        const response = await request(app).patch(`/api/exercises/${id}`).set("Cookie", user.cookie).send({ name: "Attempted Update" });
+        const response = await requestWithOrigin(app).patch(`/api/exercises/${id}`).set("Cookie", user.cookie).send({ name: "Attempted Update" });
         expect(response.status).toBe(404);
         expect(response.body).toMatchObject({ success: false, message: "Exercise not found" });
       }
@@ -216,7 +217,7 @@ describe("exercise API integration", () => {
     let id: string | undefined;
     try {
       id = await makeExercise(user.id, "Delete Fixture");
-      const response = await request(app).delete(`/api/exercises/${id}`).set("Cookie", user.cookie);
+      const response = await requestWithOrigin(app).delete(`/api/exercises/${id}`).set("Cookie", user.cookie);
       expect(response.status).toBe(200);
       expect(response.body).toMatchObject({ success: true, message: "Exercise deleted successfully" });
       const persisted = await pool.query("SELECT id FROM exercises WHERE id = $1", [id]);
@@ -235,7 +236,7 @@ describe("exercise API integration", () => {
       sharedId = await makeExercise(null, "Shared Delete Guard");
       otherId = await makeExercise(other.id, "Other Delete Guard");
       for (const id of [sharedId, otherId, randomUUID()]) {
-        const response = await request(app).delete(`/api/exercises/${id}`).set("Cookie", user.cookie);
+        const response = await requestWithOrigin(app).delete(`/api/exercises/${id}`).set("Cookie", user.cookie);
         expect(response.status).toBe(404);
         expect(response.body).toMatchObject({ success: false, message: "Exercise not found" });
       }
@@ -252,7 +253,7 @@ describe("exercise API integration", () => {
   it("rejects deletion with an invalid UUID", async () => {
     const user = await makeUser();
     try {
-      expectValidationError(await request(app).delete("/api/exercises/not-a-uuid").set("Cookie", user.cookie));
+      expectValidationError(await requestWithOrigin(app).delete("/api/exercises/not-a-uuid").set("Cookie", user.cookie));
     } finally {
       await pool.query("DELETE FROM users WHERE email = $1", [user.email]);
     }
@@ -274,7 +275,7 @@ describe("exercise API integration", () => {
         [workoutId, exerciseId, 1],
       );
 
-      const response = await request(app).delete(`/api/exercises/${exerciseId}`).set("Cookie", user.cookie);
+      const response = await requestWithOrigin(app).delete(`/api/exercises/${exerciseId}`).set("Cookie", user.cookie);
       expect(response.status).toBe(409);
       expect(response.body).toMatchObject({ success: false, message: "Operation conflicts with an existing resource" });
       const persisted = await pool.query<{ id: string; referenced: boolean }>(

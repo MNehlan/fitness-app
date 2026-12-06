@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import jwt from "jsonwebtoken";
 import { describe, expect, it } from "vitest";
 import app from "../src/app.js";
+import { requestAgentWithOrigin, requestWithOrigin } from "./request.js";
 import pool from "../src/db.js";
 import { env } from "../src/config/env.js";
 
@@ -144,7 +145,7 @@ describe("plan API integration", () => {
     const f = fixture();
     try {
       const user = await makeUser(f);
-      const response = await request(app).post("/api/plans").set("Cookie", user.cookie)
+      const response = await requestWithOrigin(app).post("/api/plans").set("Cookie", user.cookie)
         .send({ name: "  Created plan  ", description: "  Fixture notes  " });
       expect(response.status).toBe(201);
       expect(response.body.message).toBe("Plan create successfully");
@@ -162,7 +163,7 @@ describe("plan API integration", () => {
     try {
       const user = await makeUser(f);
       for (const [name, duration] of [["abc", 1], ["x".repeat(255), 90]] as const) {
-        const response = await request(app).post("/api/plans").set("Cookie", user.cookie).send({ name, duration_days: duration });
+        const response = await requestWithOrigin(app).post("/api/plans").set("Cookie", user.cookie).send({ name, duration_days: duration });
         expect(response.status).toBe(201);
         expect(response.body.data).toMatchObject({ name, duration_days: duration, description: null });
         f.plans.push(response.body.data.id);
@@ -180,14 +181,14 @@ describe("plan API integration", () => {
     try {
       const user = await makeUser(f);
       const before = await pool.query<{ count: string }>("SELECT COUNT(*) FROM plans WHERE user_id = $1", [user.id]);
-      expectValidationError(await request(app).post("/api/plans").set("Cookie", user.cookie).send(body));
+      expectValidationError(await requestWithOrigin(app).post("/api/plans").set("Cookie", user.cookie).send(body));
       const after = await pool.query<{ count: string }>("SELECT COUNT(*) FROM plans WHERE user_id = $1", [user.id]);
       expect(after.rows[0]!.count).toBe(before.rows[0]!.count);
     } finally { await cleanup(f); }
   });
 
   it("rejects anonymous plan creation", async () => {
-    const response = await request(app).post("/api/plans").send({ name: "Anonymous plan" });
+    const response = await requestWithOrigin(app).post("/api/plans").send({ name: "Anonymous plan" });
     expect(response.status).toBe(401);
     expect(response.body).toMatchObject({ success: false, message: "Authentication required" });
   });
@@ -306,12 +307,12 @@ describe("plan API integration", () => {
     try {
       const user = await makeUser(f);
       const plan = await makePlan(f, user.id, { name: `Before ${randomUUID()}`, description: "Before notes", duration: 7 });
-      const both = await request(app).patch(`/api/plans/${plan}`).set("Cookie", user.cookie)
+      const both = await requestWithOrigin(app).patch(`/api/plans/${plan}`).set("Cookie", user.cookie)
         .send({ name: "After update", description: "After notes", duration_days: 10 });
       expect(both.status).toBe(200);
       expect(both.body.message).toBe("Plan updated successfully");
       expect(both.body.data).toMatchObject({ name: "After update", description: "After notes", duration_days: 10 });
-      const partial = await request(app).patch(`/api/plans/${plan}`).set("Cookie", user.cookie).send({ description: "Description only" });
+      const partial = await requestWithOrigin(app).patch(`/api/plans/${plan}`).set("Cookie", user.cookie).send({ description: "Description only" });
       expect(partial.status).toBe(200);
       expect(partial.body.data).toMatchObject({ name: "After update", description: "Description only", duration_days: 10 });
       const persisted = await pool.query("SELECT name, description, duration_days FROM plans WHERE id = $1", [plan]);
@@ -329,7 +330,7 @@ describe("plan API integration", () => {
       const user = await makeUser(f);
       const plan = await makePlan(f, user.id, { name: `Stable ${randomUUID()}`, description: "Stable notes", duration: 7 });
       const before = await pool.query("SELECT name, description, duration_days FROM plans WHERE id = $1", [plan]);
-      expectValidationError(await request(app).patch(`/api/plans/${plan}`).set("Cookie", user.cookie).send(body));
+      expectValidationError(await requestWithOrigin(app).patch(`/api/plans/${plan}`).set("Cookie", user.cookie).send(body));
       const after = await pool.query("SELECT name, description, duration_days FROM plans WHERE id = $1", [plan]);
       expect(after.rows).toEqual(before.rows);
     } finally { await cleanup(f); }
@@ -342,7 +343,7 @@ describe("plan API integration", () => {
       const workout = await makeWorkout(f, null);
       const plan = await makePlan(f, user.id, { name: "Stable schedule plan", description: "Stable", duration: 7 });
       await schedule(plan, workout, 5);
-      const response = await request(app).patch(`/api/plans/${plan}`).set("Cookie", user.cookie)
+      const response = await requestWithOrigin(app).patch(`/api/plans/${plan}`).set("Cookie", user.cookie)
         .send({ name: "Must not persist", description: "Must not persist", duration_days: 4 });
       expect(response.status).toBe(409);
       expect(response.body.message).toBe("Plan duration cannot be shorter than its last scheduled workout day");
@@ -359,16 +360,16 @@ describe("plan API integration", () => {
       const system = await makePlan(f, null);
       const theirs = await makePlan(f, other.id);
       for (const id of [system, theirs, randomUUID()]) {
-        const response = await request(app).patch(`/api/plans/${id}`).set("Cookie", user.cookie).send({ name: "Attempt" });
+        const response = await requestWithOrigin(app).patch(`/api/plans/${id}`).set("Cookie", user.cookie).send({ name: "Attempt" });
         expect(response.status).toBe(404);
         expect(response.body.message).toBe("Plan not found");
       }
-      expectValidationError(await request(app).patch("/api/plans/not-a-uuid").set("Cookie", user.cookie).send({ name: "Attempt" }));
+      expectValidationError(await requestWithOrigin(app).patch("/api/plans/not-a-uuid").set("Cookie", user.cookie).send({ name: "Attempt" }));
     } finally { await cleanup(f); }
   });
 
   it("rejects anonymous plan updates", async () => {
-    const response = await request(app).patch(`/api/plans/${randomUUID()}`).send({ name: "Attempt" });
+    const response = await requestWithOrigin(app).patch(`/api/plans/${randomUUID()}`).send({ name: "Attempt" });
     expect(response.status).toBe(401);
     expect(response.body.message).toBe("Authentication required");
   });
@@ -384,7 +385,7 @@ describe("plan API integration", () => {
       await schedule(source, workout, 5);
       const sourceSnapshot = await pool.query("SELECT id, name, description, duration_days FROM plans WHERE id = $1", [source]);
       const sourceSchedule = await pool.query("SELECT day_number, workout_id FROM plan_workouts WHERE plan_id = $1 ORDER BY day_number", [source]);
-      const response = await request(app).post(`/api/plans/${source}/copy`).set("Cookie", user.cookie);
+      const response = await requestWithOrigin(app).post(`/api/plans/${source}/copy`).set("Cookie", user.cookie);
       expect(response.status).toBe(201);
       expect(response.body.message).toBe("Plan copied successfully");
       const copiedId = response.body.data.id as string;
@@ -416,11 +417,11 @@ describe("plan API integration", () => {
       const workout = await makeWorkout(f, null);
       const source = await makePlan(f, null);
       await schedule(source, workout, 2);
-      const first = await request(app).post(`/api/plans/${source}/copy`).set("Cookie", user.cookie);
+      const first = await requestWithOrigin(app).post(`/api/plans/${source}/copy`).set("Cookie", user.cookie);
       expect(first.status).toBe(201);
       const copiedId = first.body.data.id as string;
       f.plans.push(copiedId);
-      const second = await request(app).post(`/api/plans/${source}/copy`).set("Cookie", user.cookie);
+      const second = await requestWithOrigin(app).post(`/api/plans/${source}/copy`).set("Cookie", user.cookie);
       expect(second.status).toBe(201);
       expect(second.body.data.id).toBe(copiedId);
       const copies = await pool.query("SELECT id FROM plans WHERE user_id = $1 AND source_plan_id = $2", [user.id, source]);
@@ -437,7 +438,7 @@ describe("plan API integration", () => {
       const workout = await makeWorkout(f, user.id);
       const source = await makePlan(f, user.id);
       await schedule(source, workout, 1);
-      const response = await request(app).post(`/api/plans/${source}/copy`).set("Cookie", user.cookie);
+      const response = await requestWithOrigin(app).post(`/api/plans/${source}/copy`).set("Cookie", user.cookie);
       expect(response.status).toBe(201);
       f.plans.push(response.body.data.id);
       expect(response.body.data).toMatchObject({ source_plan_id: source });
@@ -455,7 +456,7 @@ describe("plan API integration", () => {
       const source = await makePlan(f, null, { name: `Atomic source ${randomUUID()}` });
       await schedule(source, inaccessibleWorkout, 1);
       const before = await pool.query<{ count: string }>("SELECT COUNT(*) FROM workouts WHERE user_id = $1", [copier.id]);
-      const response = await request(app).post(`/api/plans/${source}/copy`).set("Cookie", copier.cookie);
+      const response = await requestWithOrigin(app).post(`/api/plans/${source}/copy`).set("Cookie", copier.cookie);
       expect(response.status).toBe(404);
       expect(response.body.message).toBe("One or more workouts were not found");
       const afterPlan = await pool.query("SELECT id FROM plans WHERE user_id = $1 AND source_plan_id = $2", [copier.id, source]);
@@ -472,16 +473,16 @@ describe("plan API integration", () => {
       const other = await makeUser(f);
       const hidden = await makePlan(f, other.id);
       for (const id of [hidden, randomUUID()]) {
-        const response = await request(app).post(`/api/plans/${id}/copy`).set("Cookie", user.cookie);
+        const response = await requestWithOrigin(app).post(`/api/plans/${id}/copy`).set("Cookie", user.cookie);
         expect(response.status).toBe(404);
         expect(response.body.message).toBe("Plan not found");
       }
-      expectValidationError(await request(app).post("/api/plans/not-a-uuid/copy").set("Cookie", user.cookie));
+      expectValidationError(await requestWithOrigin(app).post("/api/plans/not-a-uuid/copy").set("Cookie", user.cookie));
     } finally { await cleanup(f); }
   });
 
   it("rejects anonymous plan copying", async () => {
-    const response = await request(app).post(`/api/plans/${randomUUID()}/copy`);
+    const response = await requestWithOrigin(app).post(`/api/plans/${randomUUID()}/copy`);
     expect(response.status).toBe(401);
     expect(response.body.message).toBe("Authentication required");
   });
@@ -497,7 +498,7 @@ describe("plan API integration", () => {
       const unrelatedPlan = await makePlan(f, user.id);
       await schedule(plan, referencedWorkout, 1);
       await schedule(unrelatedPlan, unrelatedWorkout, 2);
-      const response = await request(app).delete(`/api/plans/${plan}`).set("Cookie", user.cookie);
+      const response = await requestWithOrigin(app).delete(`/api/plans/${plan}`).set("Cookie", user.cookie);
       expect(response.status).toBe(200);
       expect(response.body.message).toBe("Plan deleted successfully");
       expect((await pool.query("SELECT id FROM plans WHERE id = $1", [plan])).rows).toHaveLength(0);
@@ -518,7 +519,7 @@ describe("plan API integration", () => {
       const system = await makePlan(f, null);
       const theirs = await makePlan(f, other.id);
       for (const id of [system, theirs, randomUUID()]) {
-        const response = await request(app).delete(`/api/plans/${id}`).set("Cookie", user.cookie);
+        const response = await requestWithOrigin(app).delete(`/api/plans/${id}`).set("Cookie", user.cookie);
         expect(response.status).toBe(404);
         expect(response.body.message).toBe("Plan not found");
       }
@@ -528,13 +529,13 @@ describe("plan API integration", () => {
   });
 
   it("rejects anonymous deletion and malformed plan IDs", async () => {
-    const anonymous = await request(app).delete(`/api/plans/${randomUUID()}`);
+    const anonymous = await requestWithOrigin(app).delete(`/api/plans/${randomUUID()}`);
     expect(anonymous.status).toBe(401);
     expect(anonymous.body.message).toBe("Authentication required");
     const f = fixture();
     try {
       const user = await makeUser(f);
-      expectValidationError(await request(app).delete("/api/plans/not-a-uuid").set("Cookie", user.cookie));
+      expectValidationError(await requestWithOrigin(app).delete("/api/plans/not-a-uuid").set("Cookie", user.cookie));
     } finally { await cleanup(f); }
   });
 
@@ -548,7 +549,7 @@ describe("plan API integration", () => {
       const inaccessibleWorkout = await makeWorkout(f, other.id);
       const plan = await makePlan(f, owner.id, { duration: 4 });
 
-      const response = await request(app).post(`/api/plans/${plan}/workouts`)
+      const response = await requestWithOrigin(app).post(`/api/plans/${plan}/workouts`)
         .set("Cookie", owner.cookie)
         .send({ workouts: [
           { workout_id: sharedWorkout, day_number: 1 },
@@ -579,7 +580,7 @@ describe("plan API integration", () => {
       const plan = await makePlan(f, user.id);
       const before = await pool.query("SELECT id, workout_id, day_number FROM plan_workouts WHERE plan_id = $1", [plan]);
 
-      const response = await request(app).post(`/api/plans/${plan}/workouts`)
+      const response = await requestWithOrigin(app).post(`/api/plans/${plan}/workouts`)
         .send({ workouts: [{ workout_id: workout, day_number: 1 }] });
 
       expect(response.status).toBe(401);
@@ -601,7 +602,7 @@ describe("plan API integration", () => {
       await schedule(plan, existingWorkout, 3);
       const before = await pool.query("SELECT id, workout_id, day_number FROM plan_workouts WHERE plan_id = $1 ORDER BY day_number", [plan]);
 
-      const response = await request(app).post(`/api/plans/${plan}/workouts`)
+      const response = await requestWithOrigin(app).post(`/api/plans/${plan}/workouts`)
         .set("Cookie", owner.cookie)
         .send({ workouts: [
           { workout_id: accessible, day_number: 1 },
@@ -626,7 +627,7 @@ describe("plan API integration", () => {
       await schedule(plan, existing, 2);
       const before = await pool.query("SELECT id, workout_id, day_number FROM plan_workouts WHERE plan_id = $1 ORDER BY day_number", [plan]);
 
-      const occupied = await request(app).post(`/api/plans/${plan}/workouts`)
+      const occupied = await requestWithOrigin(app).post(`/api/plans/${plan}/workouts`)
         .set("Cookie", user.cookie)
         .send({ workouts: [
           { workout_id: first, day_number: 1 },
@@ -637,7 +638,7 @@ describe("plan API integration", () => {
       expect((await pool.query("SELECT id, workout_id, day_number FROM plan_workouts WHERE plan_id = $1 ORDER BY day_number", [plan])).rows)
         .toEqual(before.rows);
 
-      const beyondDuration = await request(app).post(`/api/plans/${plan}/workouts`)
+      const beyondDuration = await requestWithOrigin(app).post(`/api/plans/${plan}/workouts`)
         .set("Cookie", user.cookie)
         .send({ workouts: [
           { workout_id: first, day_number: 1 },
@@ -661,7 +662,7 @@ describe("plan API integration", () => {
       const otherPlan = await makePlan(f, other.id);
       const before = await pool.query("SELECT id, plan_id, workout_id, day_number FROM plan_workouts WHERE plan_id = ANY($1::uuid[]) ORDER BY plan_id, day_number", [[ownedPlan, systemPlan, otherPlan]]);
 
-      const duplicateDay = await request(app).post(`/api/plans/${ownedPlan}/workouts`)
+      const duplicateDay = await requestWithOrigin(app).post(`/api/plans/${ownedPlan}/workouts`)
         .set("Cookie", user.cookie)
         .send({ workouts: [
           { workout_id: workout, day_number: 1 },
@@ -672,7 +673,7 @@ describe("plan API integration", () => {
         .toEqual(before.rows);
 
       for (const planId of [systemPlan, otherPlan, randomUUID()]) {
-        const denied = await request(app).post(`/api/plans/${planId}/workouts`)
+        const denied = await requestWithOrigin(app).post(`/api/plans/${planId}/workouts`)
           .set("Cookie", user.cookie)
           .send({ workouts: [{ workout_id: workout, day_number: 1 }] });
         expect(denied.status).toBe(404);
@@ -691,7 +692,7 @@ describe("plan API integration", () => {
       const plan = await makePlan(f, user.id, { duration: 4 });
       const planWorkoutId = await schedule(plan, workout, 1);
 
-      const moved = await request(app).patch(`/api/plans/${plan}/workouts/${planWorkoutId}`)
+      const moved = await requestWithOrigin(app).patch(`/api/plans/${plan}/workouts/${planWorkoutId}`)
         .set("Cookie", user.cookie).send({ day_number: 4 });
       expect(moved.status).toBe(200);
       expect(moved.body).toMatchObject({ success: true, message: "Scheduled workout updated successfully" });
@@ -699,7 +700,7 @@ describe("plan API integration", () => {
       const persisted = await pool.query("SELECT id, plan_id, workout_id, day_number FROM plan_workouts WHERE plan_id = $1", [plan]);
       expect(persisted.rows).toEqual([{ id: planWorkoutId, plan_id: plan, workout_id: workout, day_number: 4 }]);
 
-      const unchanged = await request(app).patch(`/api/plans/${plan}/workouts/${planWorkoutId}`)
+      const unchanged = await requestWithOrigin(app).patch(`/api/plans/${plan}/workouts/${planWorkoutId}`)
         .set("Cookie", user.cookie).send({ day_number: 4 });
       expect(unchanged.status).toBe(200);
       expect(unchanged.body.data).toMatchObject({ id: planWorkoutId, plan_id: plan, workout_id: workout, day_number: 4 });
@@ -719,14 +720,14 @@ describe("plan API integration", () => {
       const secondId = await schedule(plan, secondWorkout, 2);
       const before = await pool.query("SELECT id, plan_id, workout_id, day_number FROM plan_workouts WHERE plan_id = $1 ORDER BY day_number", [plan]);
 
-      const occupied = await request(app).patch(`/api/plans/${plan}/workouts/${firstId}`)
+      const occupied = await requestWithOrigin(app).patch(`/api/plans/${plan}/workouts/${firstId}`)
         .set("Cookie", user.cookie).send({ day_number: 2 });
       expect(occupied.status).toBe(409);
       expect(occupied.body.message).toBe("This day already has a scheduled workout");
       expect((await pool.query("SELECT id, plan_id, workout_id, day_number FROM plan_workouts WHERE plan_id = $1 ORDER BY day_number", [plan])).rows)
         .toEqual(before.rows);
 
-      const beyondDuration = await request(app).patch(`/api/plans/${plan}/workouts/${firstId}`)
+      const beyondDuration = await requestWithOrigin(app).patch(`/api/plans/${plan}/workouts/${firstId}`)
         .set("Cookie", user.cookie).send({ day_number: 4 });
       expect(beyondDuration.status).toBe(400);
       expect(beyondDuration.body.message).toBe("Day number exceeds the plan duration");
@@ -751,7 +752,7 @@ describe("plan API integration", () => {
       const before = await pool.query("SELECT id, plan_id, workout_id, day_number FROM plan_workouts WHERE plan_id = ANY($1::uuid[]) ORDER BY plan_id, day_number", [[plan, otherPlan, inaccessiblePlan]]);
 
       for (const [planId, scheduleId] of [[plan, otherSchedule], [plan, randomUUID()], [inaccessiblePlan, inaccessibleSchedule]] as const) {
-        const response = await request(app).patch(`/api/plans/${planId}/workouts/${scheduleId}`)
+        const response = await requestWithOrigin(app).patch(`/api/plans/${planId}/workouts/${scheduleId}`)
           .set("Cookie", user.cookie).send({ day_number: 4 });
         expect(response.status).toBe(404);
         expect(response.body.message).toBe(planId === inaccessiblePlan ? "Plan not found" : "Scheduled workout not found");
@@ -772,10 +773,10 @@ describe("plan API integration", () => {
       const before = await pool.query("SELECT id, plan_id, workout_id, day_number FROM plan_workouts WHERE id = $1", [planWorkoutId]);
 
       for (const body of [{}, { day_number: 0 }, { day_number: 1.5 }, { day_number: 91 }, { day_number: 3, extra: true }]) {
-        expectValidationError(await request(app).patch(`/api/plans/${plan}/workouts/${planWorkoutId}`)
+        expectValidationError(await requestWithOrigin(app).patch(`/api/plans/${plan}/workouts/${planWorkoutId}`)
           .set("Cookie", user.cookie).send(body));
       }
-      expectValidationError(await request(app).patch(`/api/plans/${plan}/workouts/not-a-uuid`)
+      expectValidationError(await requestWithOrigin(app).patch(`/api/plans/${plan}/workouts/not-a-uuid`)
         .set("Cookie", user.cookie).send({ day_number: 3 }));
       expect((await pool.query("SELECT id, plan_id, workout_id, day_number FROM plan_workouts WHERE id = $1", [planWorkoutId])).rows)
         .toEqual(before.rows);
@@ -790,7 +791,7 @@ describe("plan API integration", () => {
       const plan = await makePlan(f, user.id);
       const planWorkoutId = await schedule(plan, workout, 2);
 
-      const response = await request(app).delete(`/api/plans/${plan}/workouts/${planWorkoutId}`)
+      const response = await requestWithOrigin(app).delete(`/api/plans/${plan}/workouts/${planWorkoutId}`)
         .set("Cookie", user.cookie);
       expect(response.status).toBe(200);
       expect(response.body).toMatchObject({ success: true, message: "Scheduled workout removed successfully" });
@@ -816,7 +817,7 @@ describe("plan API integration", () => {
       const before = await pool.query("SELECT id, plan_id, workout_id, day_number FROM plan_workouts WHERE plan_id = ANY($1::uuid[]) ORDER BY plan_id, day_number", [[plan, otherPlan, inaccessiblePlan]]);
 
       for (const [planId, scheduleId] of [[plan, otherSchedule], [plan, randomUUID()], [inaccessiblePlan, inaccessibleSchedule]] as const) {
-        const response = await request(app).delete(`/api/plans/${planId}/workouts/${scheduleId}`)
+        const response = await requestWithOrigin(app).delete(`/api/plans/${planId}/workouts/${scheduleId}`)
           .set("Cookie", user.cookie);
         expect(response.status).toBe(404);
         expect(response.body.message).toBe(planId === inaccessiblePlan ? "Plan not found" : "Scheduled Workout not found");
@@ -836,7 +837,7 @@ describe("plan API integration", () => {
       const planWorkoutId = await schedule(plan, workout, 1);
       const before = await pool.query("SELECT id, plan_id, workout_id, day_number FROM plan_workouts WHERE plan_id = $1", [plan]);
 
-      expectValidationError(await request(app).delete(`/api/plans/${plan}/workouts/not-a-uuid`)
+      expectValidationError(await requestWithOrigin(app).delete(`/api/plans/${plan}/workouts/not-a-uuid`)
         .set("Cookie", user.cookie));
       expect((await pool.query("SELECT id, plan_id, workout_id, day_number FROM plan_workouts WHERE plan_id = $1", [plan])).rows)
         .toEqual(before.rows);
@@ -862,7 +863,7 @@ describe("plan API integration", () => {
          JOIN workout_sets ws ON ws.workout_exercise_id = we.id WHERE w.id = $1`,
         [originalWorkout],
       );
-      const response = await request(app).put(`/api/plans/${plan}/days/2/workout`).set("Cookie", user.cookie).send({
+      const response = await requestWithOrigin(app).put(`/api/plans/${plan}/days/2/workout`).set("Cookie", user.cookie).send({
         name: "  Plan specific replacement  ", difficulty: "hard",
         exercises: [
           { exerciseId: newExercise, sets: [{ reps: 12, weight: 20 }, { reps: 8, weight: null }] },
@@ -898,10 +899,10 @@ describe("plan API integration", () => {
       const plan = await makePlan(f, owner.id, { duration: 2 });
       await schedule(plan, workout, 1);
       const payload = { name: "Replacement", difficulty: "medium", exercises: [{ exerciseId: exercise, sets: [{ reps: 10 }] }] };
-      expect((await request(app).put(`/api/plans/${plan}/days/1/workout`).set("Cookie", reader.cookie).send(payload)).status).toBe(404);
-      expect((await request(app).put(`/api/plans/${plan}/days/3/workout`).set("Cookie", owner.cookie).send(payload)).status).toBe(404);
-      expect((await request(app).put(`/api/plans/${plan}/days/2/workout`).set("Cookie", owner.cookie).send(payload)).status).toBe(404);
-      expect((await request(app).put(`/api/plans/${plan}/days/1/workout`).send(payload)).status).toBe(401);
+      expect((await requestWithOrigin(app).put(`/api/plans/${plan}/days/1/workout`).set("Cookie", reader.cookie).send(payload)).status).toBe(404);
+      expect((await requestWithOrigin(app).put(`/api/plans/${plan}/days/3/workout`).set("Cookie", owner.cookie).send(payload)).status).toBe(404);
+      expect((await requestWithOrigin(app).put(`/api/plans/${plan}/days/2/workout`).set("Cookie", owner.cookie).send(payload)).status).toBe(404);
+      expect((await requestWithOrigin(app).put(`/api/plans/${plan}/days/1/workout`).send(payload)).status).toBe(401);
       expect((await pool.query("SELECT id FROM workouts WHERE user_id = $1", [owner.id])).rows).toHaveLength(0);
       expect((await pool.query("SELECT workout_id FROM plan_workouts WHERE plan_id = $1", [plan])).rows[0].workout_id).toBe(workout);
     } finally { await cleanup(f); }
@@ -918,7 +919,7 @@ describe("plan API integration", () => {
       const plan = await makePlan(f, user.id);
       const link = await schedule(plan, workout, 1);
       const beforeCount = await pool.query("SELECT COUNT(*) FROM workouts WHERE user_id = $1", [user.id]);
-      const response = await request(app).put(`/api/plans/${plan}/days/1/workout`).set("Cookie", user.cookie).send({
+      const response = await requestWithOrigin(app).put(`/api/plans/${plan}/days/1/workout`).set("Cookie", user.cookie).send({
         name: "Rejected replacement", difficulty: "easy", exercises: [{ exerciseId: hidden, sets: [{ reps: 5 }] }],
       });
       expect(response.status).toBe(404);
