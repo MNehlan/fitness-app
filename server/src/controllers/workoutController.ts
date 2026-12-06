@@ -193,7 +193,7 @@ const getWorkoutById = async (req: Request, res: Response) => {
         LEFT JOIN workout_sets ws
             ON ws.workout_exercise_id = we.id
 
-        WHERE w.id = $1
+        WHERE w.id = $1 AND w.user_id IS NULL
 
         ORDER BY we.position, ws.set_number
     `;

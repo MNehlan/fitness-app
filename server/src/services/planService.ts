@@ -19,8 +19,8 @@ type PlanSummary = {
 type ScheduledWorkoutSummary = {
     day_number: number;
     plan_workout_id: string;
-    workout_id: string;
-    workout_name: string;
+    workout_id: string | null;
+    workout_name: string | null;
 };
 
 type PlanDay = {
@@ -205,24 +205,41 @@ const getPlanByIdService = async (
                 w.id AS workout_id,
                 w.name AS workout_name
             FROM plan_workouts pw
-            JOIN workouts w
+            LEFT JOIN workouts w
                 ON w.id = pw.workout_id
+                AND (w.user_id IS NULL OR w.user_id = $2)
             WHERE pw.plan_id = $1
             ORDER BY pw.day_number;
         `,
-            [planId],
+            [planId, userId],
         );
+
+        // 3. Reject plans containing inaccessible scheduled workouts.
+        const hasInaccessibleWorkout = workoutsResult.rows.some(
+            (workout) => workout.workout_id === null,
+        );
+
+        if (hasInaccessibleWorkout) {
+            throw new AppError("Workout not found", 404);
+        }
+
 
         // 3. Index scheduled workouts by day number.
         const workoutsByDay = new Map(
-            workoutsResult.rows.map((workout) => [
-                workout.day_number,
-                {
-                    plan_workout_id: workout.plan_workout_id,
-                    id: workout.workout_id,
-                    name: workout.workout_name,
-                },
-            ]),
+            workoutsResult.rows.map((workout) => {
+                if (workout.workout_id === null || workout.workout_name === null) {
+                    throw new AppError("Workout not found", 404);
+                }
+                
+                return [
+                    workout.day_number,
+                    {
+                        plan_workout_id: workout.plan_workout_id,
+                        id: workout.workout_id,
+                        name: workout.workout_name,
+                    },
+                ];
+    }       ),
         );
 
         // 4. Generate every day and attach its workout, if one exists.

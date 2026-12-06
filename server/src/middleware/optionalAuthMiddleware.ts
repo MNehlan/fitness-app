@@ -1,6 +1,5 @@
 import type { Request, Response, NextFunction } from "express";
 import authenticateUser from "../utils/authenticateUser.js";
-import AppError from "../utils/AppError.js";
 
 const optionalAuthMiddleware = async (
     req: Request,
