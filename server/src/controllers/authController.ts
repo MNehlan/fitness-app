@@ -92,17 +92,24 @@ const demoLogin = async (_req: Request, res: Response) => {
   try {
     await client.query("BEGIN");
 
-    const existing = await client.query<{ id: string; name: string; email: string }>(
-      "SELECT id, name, email FROM users WHERE email = $1",
-      [env.DEMO_USER_EMAIL],
-    );
+    const existing = await client.query<{
+      id: string;
+      name: string;
+      email: string;
+    }>("SELECT id, name, email FROM users WHERE email = $1", [
+      env.DEMO_USER_EMAIL,
+    ]);
 
     if (existing.rows[0]) {
       user = existing.rows[0];
     } else {
       const password = randomBytes(48).toString("base64url");
       const passwordHash = await bcrypt.hash(password, 12);
-      const inserted = await client.query<{ id: string; name: string; email: string }>(
+      const inserted = await client.query<{
+        id: string;
+        name: string;
+        email: string;
+      }>(
         `INSERT INTO users (name, email, password_hash)
          VALUES ($1, $2, $3)
          ON CONFLICT (email) DO NOTHING
@@ -115,11 +122,15 @@ const demoLogin = async (_req: Request, res: Response) => {
       } else {
         // Another first-time request inserted the unique email while this
         // transaction waited on the conflict. Read its committed record.
-        const concurrent = await client.query<{ id: string; name: string; email: string }>(
-          "SELECT id, name, email FROM users WHERE email = $1",
-          [env.DEMO_USER_EMAIL],
-        );
-        if (!concurrent.rows[0]) throw new Error("Demo account insert conflict was not readable");
+        const concurrent = await client.query<{
+          id: string;
+          name: string;
+          email: string;
+        }>("SELECT id, name, email FROM users WHERE email = $1", [
+          env.DEMO_USER_EMAIL,
+        ]);
+        if (!concurrent.rows[0])
+          throw new Error("Demo account insert conflict was not readable");
         user = concurrent.rows[0];
       }
     }
@@ -149,7 +160,7 @@ const logout = async (_req: Request, res: Response) => {
   res.clearCookie("token", {
     httpOnly: true,
     secure: env.NODE_ENV === "production",
-    sameSite: "lax",
+    sameSite: env.NODE_ENV === "production" ? "none" : "lax",
     path: "/",
   });
 

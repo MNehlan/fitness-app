@@ -7,11 +7,8 @@ const PORT = env.PORT ?? 5000;
 
 async function startServer() {
     try {
-        const result = await pool.query(
-            "SELECT current_database() AS database, current_user AS username",
-        );
-
-        console.log("Database connection successful:", result.rows[0]);
+        await pool.query("SELECT 1");
+        console.log("Database connection successful");
     } catch (error) {
         console.error("Database connection failed", error);
         process.exitCode = 1;
