@@ -4,9 +4,45 @@ Fitness Application is a web app for people who want to build and organize stren
 
 The main workflow is to create or select exercises, build workouts with ordered exercises and set targets, then create a plan and schedule workouts across its days. Authentication gives each user a private workspace while anonymous visitors can browse public/system content when it has been populated.
 
-## Screenshots and demo
+## Live demo
 
-Screenshots and a live demo will be added after deployment. No deployed URL or demo credentials are currently documented.
+- Frontend: [https://fitness-app-1f0l.onrender.com](https://fitness-app-1f0l.onrender.com)
+- Backend: [https://fitness-api-qd78.onrender.com](https://fitness-api-qd78.onrender.com)
+- API base URL: `https://fitness-api-qd78.onrender.com/api`
+
+## Screenshots
+
+### Home Page
+
+![Home](docs/screenshots/home.png)
+
+### Login & Register
+
+![Login](docs/screenshots/login.png)![Register](docs/screenshots/register.png)
+
+### Exercise library
+
+![Exercise library](docs/screenshots/exercises.png)
+
+### Workout listing
+
+![Workout listing](docs/screenshots/workouts.png)
+
+### Workout builder
+
+![Workout creation or editing interface](docs/screenshots/workout-builder.png)
+
+### Workout details
+
+![Workout details](docs/screenshots/workout-details.png)
+
+### Plans listing
+
+![Plans listing](docs/screenshots/plans.png)
+
+### Plan details and schedule
+
+![Plan details and schedule](docs/screenshots/plan-details.png)
 
 ## Features
 
@@ -126,7 +162,13 @@ The checked-in `client/.env.example` contains the local API URL. Copy it to `cli
 cp client/.env.example client/.env
 ```
 
-**System content:** There is currently no approved seed script or seed command. A fresh database contains the schema only; it does not automatically include system exercises, workouts, or plans. Until approved system content is loaded, anonymous public catalogs will be empty.
+**System content:** The deployed database contains seeded system exercises, workouts, and plans. A fresh local database receives only the schema and does not populate that content automatically. To add the repository's system content locally, apply the SQL seed files in order after `001_init.sql`:
+
+```sh
+psql "postgres://USER:PASSWORD@localhost:5432/fitness_app" -v ON_ERROR_STOP=1 -f server/src/migrations/seeds/001_system_exercises.sql
+psql "postgres://USER:PASSWORD@localhost:5432/fitness_app" -v ON_ERROR_STOP=1 -f server/src/migrations/seeds/002_system_workouts.sql
+psql "postgres://USER:PASSWORD@localhost:5432/fitness_app" -v ON_ERROR_STOP=1 -f server/src/migrations/seeds/003_system_plans.sql
+```
 
 ### Start the apps
 
@@ -166,8 +208,8 @@ The root database schema can be applied to a newly created test database with `s
 
 ## Deployment
 
-See [DEPLOYMENT.md](DEPLOYMENT.md) for deployment configuration, environment variables, database setup, and build guidance.
+The V1 application is deployed and production verification has been completed. See [DEPLOYMENT.md](DEPLOYMENT.md) for deployment configuration, environment variables, database setup, and build guidance.
 
 ## Project status
 
-The repository contains an implemented React frontend, Express API, PostgreSQL schema, and frontend/backend test suites for the documented workflows. The repository does not document a deployed instance, production validation, or approved system-content seed data. Screenshots and a live demo remain to be added after deployment.
+The V1 application is deployed with an implemented React frontend, Express API, PostgreSQL database, and frontend/backend test suites for the documented workflows. Production verification has been completed, and the production database includes seeded system exercises, workouts, and plans. Screenshots of the main application workflows are included above.
