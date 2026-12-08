@@ -58,7 +58,10 @@ const errorMiddleware = (
             .json({ success: false, message: "Resource already exists" });
     }
 
-    if (error instanceof DatabaseError && error.code === "23503") {
+    if (
+        error instanceof DatabaseError &&
+        (error.code === "23503" || error.code === "23001")
+    ) {
         return res.status(409).json({
             success: false,
             message: "Operation conflicts with an existing resource",
